@@ -17,6 +17,7 @@ import render as r    # noqa: E402
 
 COLORS = {
     "fl_traeger": (118, 152, 198),
+    "fl_adapter": (150, 120, 190),
     "fl_ring": (214, 158, 92),
     "fl_deckel": (206, 110, 104),
     "fl_klemme_links": (124, 180, 134),
@@ -26,7 +27,7 @@ COLORS = {
     "ref_schalter": (200, 60, 60),
     "ref_usbc": (90, 90, 200),
     "ref_kabel": (40, 40, 40),
-    "ref_verschraubung": (60, 60, 60),
+    "ref_stecker": (60, 60, 60),
     "ref_wago": (230, 140, 40),
     "ref_winkelstecker": (90, 90, 200),
 }
@@ -38,6 +39,7 @@ VIEWS = {
     "seite": (0.0, 1.0, 0.0),
     "oben": (0.0, 0.0, 1.0),
     "hinten": (-1.0, 0.0, 0.35),
+    "rechts_hinten": (-0.6, -1.0, 0.4),
     "hinten_unten": (-1.0, 0.8, -0.7),
     "vorne_unten": (1.0, -0.6, -0.6),
 }
@@ -65,6 +67,9 @@ def main(only=None):
         _draw(world, VIEWS, "fl")
         # ohne Deckel und Ring: Blick ins Fach
         inner = {k: v for k, v in world.items() if k not in ("fl_deckel", "fl_ring", "ref_modul")}
+        # Adapter allein am Rad, Gehaeuse abgezogen
+        adapter = {k: v for k, v in world.items() if k.startswith("ref_") and k in m.FRAME_REFS or k in ("fl_adapter", "fl_klemme_links", "fl_klemme_rechts")}
+        _draw(adapter, {"adapter_iso": (-0.8, 0.8, 0.9)}, "fl")
         _draw(inner, {"fach_iso": (0.6, 0.8, 1.0)}, "fl")
         # Ring ohne Deckel und Modul
         ring = {k: v for k, v in world.items() if k not in ("fl_deckel", "ref_modul")}

@@ -5,10 +5,14 @@ Fuenf Druckteile, von oben nach unten:
   fl_deckel         Platte mit Fenster, haelt das Modul am Glasrand nieder
   fl_ring           Wand ringsum, oben die Tasche fuer das Modul, unten das Fach
                     fuer ESP32, Wago-Klemmen, Schalter, USB-C-Buchse und Kabel
-  fl_traeger        Boden mit ebener Oberseite; darunter die oberen Klemmschalen
-                    am Lenker und hinten der Fuss auf dem Vorbau
+  fl_traeger        Boden mit ebener Oberseite, darunter die Schwalbenschwanz-Schiene
+  fl_adapter        bleibt am Rad: Platte mit der Nut, darunter die oberen
+                    Klemmschalen am Lenker und hinten der Fuss auf dem Vorbau
   fl_klemme_links   untere Klemmschalen am Lenker
   fl_klemme_rechts
+
+Das Gehaeuse (Deckel, Ring, Traeger) wird von hinten auf den Adapter geschoben
+und mit einer Raendelschraube von unten gesichert; Kabel ueber SP13-Stecker.
 
 Alle Schrauben kommen von unten und enden in Heatset-Buchsen; von oben ist
 keine zu sehen. Gebaut wird im Vorbau-System (siehe dimensions_fl.py), fuer
@@ -40,6 +44,7 @@ from build123d import (
     export_step,
     extrude,
     fillet,
+    loft,
     offset,
 )
 
@@ -52,7 +57,10 @@ EXPORT_DIR = HERE / "export"
 MIN_ALL = (Align.MIN, Align.MIN, Align.MIN)
 
 # --- Hoehen (lokal z) -------------------------------------------------------------
-CARRIER_TOP_Z = d.CARRIER_BOTTOM_Z + d.CARRIER_THICKNESS
+CARRIER_BOTTOM_Z = d.ADAPTER_BOTTOM_Z + d.ADAPTER_PLATE       # Oberseite des Adapters
+CARRIER_TOP_Z = CARRIER_BOTTOM_Z + d.CARRIER_THICKNESS
+RAIL_TIP_Z = CARRIER_BOTTOM_Z - d.RAIL_HEIGHT
+GROOVE_BOTTOM_Z = RAIL_TIP_Z - d.RAIL_CLEARANCE
 MODULE_BOTTOM_Z = CARRIER_TOP_Z + d.BAY_HEIGHT
 LEDGE_BOTTOM_Z = MODULE_BOTTOM_Z - d.LEDGE_THICKNESS
 GLASS_TOP_Z = MODULE_BOTTOM_Z + d.MODULE_DEPTH
@@ -78,16 +86,17 @@ ESP_X = (-15.0, -15.0 + d.ESP_WIDTH)
 ESP_BOTTOM_Z = CARRIER_TOP_Z
 ESP_TOP_Z = ESP_BOTTOM_Z + d.ESP_PINS_BELOW + d.ESP_PCB + d.ESP_PARTS_ABOVE
 
-PANEL_Z = CARRIER_TOP_Z + d.PANEL_NUT_SPACE / 2 + 0.25       # Achse Schalter / USB-C
-# Kabelverschraubung links: Dichtflaeche bleibt ueber der Fuge zum Traeger
-GLAND_Z = CARRIER_TOP_Z + d.GLAND_SEAL_D / 2 + 0.5
-GLAND_Y_IN = d.HALF_WIDTH - d.WALL - d.GLAND_NUT_DEPTH
+PANEL_Z = CARRIER_TOP_Z + d.PANEL_Z_ABOVE_FLOOR               # Achse Schalter / USB-C
+SWITCH_Y_IN = -(d.HALF_WIDTH - d.WALL - d.PANEL_NUT_DEPTH)
+# SP13-Buchse links: Mutterntasche bleibt ueber der Fuge zum Traeger
+SP13_Z = CARRIER_TOP_Z + d.SP13_NUT_SPACE / 2 + 0.5
+SP13_Y_IN = d.HALF_WIDTH - d.WALL - d.SP13_NUT_DEPTH
 
 USB_CHAMBER_X = (XC + d.MODULE_USB_X[0] - 1.0, XC + d.MODULE_USB_X[1] + 1.0)
 USB_CHAMBER_Y_OUT = -(MODULE_OUT + d.USB_PLUG_SPACE)
 USB_CHAMBER_TOP_Z = GLASS_TOP_Z - d.MODULE_USB_DEPTH[0] + 2.0
 
-REAR_LEDGE_HALF_Y = 13.0     # reicht ueber die Buchsen der hinteren Traegerschrauben
+REAR_LEDGE_Y = (7.0, 17.0)   # je Seite, laesst die USB-C-Buchse in der Mitte frei
 
 CLAMP_Y_MID = (d.CLAMP_Y_IN + d.CLAMP_Y_OUT) / 2
 CLAMP_BORE_R = d.BAR_D / 2 + d.CLAMP_RUBBER
@@ -96,7 +105,11 @@ CLAMP_SEAT_Z = CLAMP_TOP_Z + d.M3_INSERT_DEPTH - 0.5 - d.CLAMP_SCREW_LENGTH
 
 LID_SEAT_Z = PARTING_Z + d.M2_ENGAGEMENT - d.LID_SCREW_LENGTH  # Kopfauflage im Ring
 LID_BORE_R = d.M2_HEAD_D / 2 + d.M2_WALL
-BASE_SEAT_Z = d.CARRIER_BOTTOM_Z + d.M2_HEAD_HEIGHT
+BASE_SEAT_Z = CARRIER_BOTTOM_Z + d.M2_HEAD_HEIGHT
+LOCK_X, LOCK_Y = d.LOCK_SCREW
+LOCK_BOSS_BOTTOM_Z = CARRIER_BOTTOM_Z - d.LOCK_BOSS[2]
+LOCK_TAB_TOP_Z = LOCK_BOSS_BOTTOM_Z - d.LOCK_GAP
+LOCK_TAB_BOTTOM_Z = LOCK_TAB_TOP_Z - d.LOCK_TAB_THICKNESS
 
 
 # --- 2D-Umrisse -------------------------------------------------------------------
@@ -149,14 +162,62 @@ def _ycyl(x, z, r, y0, y1):
 
 
 # --- Druckteile ----------------------------------------------------------------------
-def build_traeger():
-    part = _slab(_outline(), d.CARRIER_BOTTOM_Z, CARRIER_TOP_Z)
+RAIL_TAN = (d.RAIL_TIP_WIDTH - d.RAIL_ROOT_WIDTH) / 2 / d.RAIL_HEIGHT   # Flanke: Verbreiterung je mm Tiefe
 
-    # obere Klemmschalen links und rechts neben der Frontplatte, vorne aussen
-    # der Ecke des Grundrisses folgend
+
+def _dovetail(x0, x1, w_root0, w_root1, z_top, z_bottom, extra=0.0):
+    """Schwalbenschwanz entlang X, Wurzelbreite w_root am Boden (CARRIER_BOTTOM_Z),
+    nach unten breiter werdend; die Flanken laufen von z_top bis z_bottom durch.
+    Breite aendert sich linear von x0 nach x1; extra = Luft je Seite."""
+    def profile(x, w_root):
+        h = w_root / 2 + extra
+        ht = h - (z_top - CARRIER_BOTTOM_Z) * RAIL_TAN
+        hb = h + (CARRIER_BOTTOM_Z - z_bottom) * RAIL_TAN
+        return Plane.YZ.offset(x) * Polygon((-ht, z_top), (ht, z_top), (hb, z_bottom), (-hb, z_bottom), align=None)
+    return loft([profile(x0, w_root0), profile(x1, w_root1)])
+
+
+RAIL_SLOPE = d.RAIL_TAPER / (d.RAIL_FRONT_X - d.RAIL_REAR_X)     # Breitenaenderung je mm
+
+
+def _rail_width(x):
+    return d.RAIL_ROOT_WIDTH - (d.RAIL_FRONT_X - x) * RAIL_SLOPE
+
+
+def build_traeger():
+    part = _slab(_outline(), CARRIER_BOTTOM_Z, CARRIER_TOP_Z)
+    # Schiene unter dem Boden
+    part += _dovetail(d.RAIL_REAR_X, d.RAIL_FRONT_X, _rail_width(d.RAIL_REAR_X), _rail_width(d.RAIL_FRONT_X),
+                      CARRIER_BOTTOM_Z + 0.01, RAIL_TIP_Z)
+
+    # Schrauben Traeger -> Ring: Kopf von unten versenkt
+    for x, y in d.BASE_SCREWS:
+        part -= _vcyl(x, y, d.M2_CLEARANCE_D / 2, CARRIER_BOTTOM_Z - 1, CARRIER_TOP_Z + 1)
+        part -= _vcyl(x, y, d.M2_HEAD_D / 2, CARRIER_BOTTOM_Z - 1, BASE_SEAT_Z)
+
+    # Klotz mit der Buchse fuer die Sicherungsschraube, unter dem Boden neben der Adapterplatte
+    bx, by, _ = d.LOCK_BOSS
+    part += _box(LOCK_X - bx / 2, LOCK_X + bx / 2, LOCK_Y - by / 2, LOCK_Y + by / 2,
+                 LOCK_BOSS_BOTTOM_Z, CARRIER_BOTTOM_Z + 0.01)
+    part -= _vcyl(LOCK_X, LOCK_Y, d.M3_INSERT_HOLE_D / 2, LOCK_BOSS_BOTTOM_Z - 1, LOCK_BOSS_BOTTOM_Z + d.M3_INSERT_DEPTH)
+
+    # Ablauf an der tiefsten Stelle (hinten), aussen neben der Adapterplatte
+    for s in (1, -1):
+        part -= _vcyl(-20.0, s * 34.0, 1.5, CARRIER_BOTTOM_Z - 1, CARRIER_TOP_Z + 1)
+    return part
+
+
+def build_adapter():
+    # Platte: vorne zwischen den Klemmschalen ueber die ganze Breite, hinten ueber dem Vorbau
+    plate = _box(-d.CLAMP_HALF_X, d.CLAMP_HALF_X, -d.CLAMP_Y_OUT, d.CLAMP_Y_OUT, d.ADAPTER_BOTTOM_Z, CARRIER_BOTTOM_Z)
+    plate += _box(d.ADAPTER_REAR_X, -d.CLAMP_HALF_X + 0.01, -d.ADAPTER_REAR_HALF_Y, d.ADAPTER_REAR_HALF_Y,
+                  d.ADAPTER_BOTTOM_Z, CARRIER_BOTTOM_Z)
+    part = plate & _slab(_outline(), -50, 50)
+
+    # obere Klemmschalen links und rechts neben der Frontplatte
     for s in (1, -1):
         part += _box(-d.CLAMP_HALF_X, d.CLAMP_HALF_X, s * d.CLAMP_Y_IN, s * d.CLAMP_Y_OUT,
-                     CLAMP_TOP_Z, d.CARRIER_BOTTOM_Z) & _slab(_outline(), -50, 50)
+                     CLAMP_TOP_Z, d.ADAPTER_BOTTOM_Z + 0.01) & _slab(_outline(), -50, 50)
     part -= _ycyl(0, 0, CLAMP_BORE_R, -d.CLAMP_Y_OUT - 1, d.CLAMP_Y_OUT + 1)
     for s in (1, -1):
         for sx in (1, -1):
@@ -166,16 +227,24 @@ def build_traeger():
     # Fuss auf dem Vorbau (Gummi dazwischen)
     foot_y = d.STEM_BODY_WIDTH / 2 - 1.0
     part += _box(d.FOOT_X[0], d.FOOT_X[1], -foot_y, foot_y,
-                 d.STEM_BODY_TOP + d.FOOT_RUBBER, d.CARRIER_BOTTOM_Z)
+                 d.STEM_BODY_TOP + d.FOOT_RUBBER, d.ADAPTER_BOTTOM_Z + 0.01)
 
-    # Schrauben Traeger -> Ring: Kopf von unten versenkt
-    for x, y in d.BASE_SCREWS:
-        part -= _vcyl(x, y, d.M2_CLEARANCE_D / 2, d.CARRIER_BOTTOM_Z - 1, CARRIER_TOP_Z + 1)
-        part -= _vcyl(x, y, d.M2_HEAD_D / 2, d.CARRIER_BOTTOM_Z - 1, BASE_SEAT_Z)
+    # Nut: vorne offen, hinten Ende
+    c = d.RAIL_CLEARANCE
+    x_end = d.RAIL_REAR_X - d.RAIL_STOP_GAP
+    part -= _dovetail(x_end, d.RAIL_FRONT_X + 1, _rail_width(x_end), _rail_width(d.RAIL_FRONT_X + 1),
+                      CARRIER_BOTTOM_Z + 1, GROOVE_BOTTOM_Z, extra=c)
 
-    # Ablauf an der tiefsten Stelle (hinten), neben dem Vorbau
-    for s in (1, -1):
-        part -= _vcyl(-40.0, s * 20.0, 1.5, d.CARRIER_BOTTOM_Z - 1, CARRIER_TOP_Z + 1)
+    # Lasche fuer die Sicherungsschraube, unter dem Klotz des Bodens; dahinter ein
+    # Block bis zur Plattenoberkante als Anschlag (stuetzt kopfueber auch die Lasche)
+    bx, by, _ = d.LOCK_BOSS
+    y_out = -d.HALF_WIDTH
+    tab = _box(LOCK_X - bx / 2 - 1, LOCK_X + bx / 2 + 1, -d.ADAPTER_REAR_HALF_Y + 0.5, y_out,
+               LOCK_TAB_BOTTOM_Z, LOCK_TAB_TOP_Z)
+    stop = _box(LOCK_X - bx / 2 - d.LOCK_GAP - 2.5, LOCK_X - bx / 2 - d.LOCK_GAP, -d.ADAPTER_REAR_HALF_Y + 0.5, y_out,
+                LOCK_TAB_BOTTOM_Z, CARRIER_BOTTOM_Z)
+    part += (tab + stop) & _slab(_outline(), -50, 50)
+    part -= _vcyl(LOCK_X, LOCK_Y, d.M3_CLEARANCE_D / 2, LOCK_TAB_BOTTOM_Z - 1, LOCK_TAB_TOP_Z + 1)
     return part
 
 
@@ -216,23 +285,27 @@ def build_ring():
     part -= _box(USB_CHAMBER_X[0], USB_CHAMBER_X[1], -MODULE_OUT + 2.0, USB_CHAMBER_Y_OUT,
                  MODULE_BOTTOM_Z - 1, USB_CHAMBER_TOP_Z)
 
-    # Rueckwand: Schalter (links), USB-C-Buchse (rechts)
-    part -= _xcyl(d.PANEL_Y, PANEL_Z, d.SWITCH_HOLE_D / 2, REAR_X - 1, REAR_INNER_X + 1)
-    part -= _xcyl(-d.PANEL_Y, PANEL_Z, d.USBC_HOLE_D / 2, REAR_X - 1, REAR_INNER_X + 1)
-    # Kabelverschraubung in der linken Seitenwand; die Mutter dreht sich in einer
-    # Tasche im Ring, die nach unten ins Fach offen ist
+    # Rueckwand: USB-C-Buchse mittig; Schalter rechts in der Seitenwand, Mutter in
+    # einer Tasche wie bei der SP13-Buchse
+    part -= _xcyl(d.USBC_Y, PANEL_Z, d.USBC_HOLE_D / 2, REAR_X - 1, REAR_INNER_X + 1)
     inner_y = d.HALF_WIDTH - d.WALL
-    part -= _ycyl(d.GLAND_X, GLAND_Z, d.GLAND_NUT_SPACE / 2, GLAND_Y_IN, inner_y + 0.01)
-    part -= _box(d.GLAND_X - d.GLAND_NUT_SPACE / 2, d.GLAND_X + d.GLAND_NUT_SPACE / 2,
-                 GLAND_Y_IN, inner_y + 0.01, CARRIER_TOP_Z - 1, GLAND_Z)
-    part -= _ycyl(d.GLAND_X, GLAND_Z, d.GLAND_HOLE_D / 2, inner_y - 1, d.HALF_WIDTH + 1)
+    part -= _ycyl(d.SWITCH_X, PANEL_Z, d.PANEL_NUT_SPACE / 2, -inner_y - 0.01, SWITCH_Y_IN)
+    part -= _box(d.SWITCH_X - d.PANEL_NUT_SPACE / 2, d.SWITCH_X + d.PANEL_NUT_SPACE / 2,
+                 -inner_y - 0.01, SWITCH_Y_IN, CARRIER_TOP_Z - 1, PANEL_Z)
+    part -= _ycyl(d.SWITCH_X, PANEL_Z, d.SWITCH_HOLE_D / 2, -d.HALF_WIDTH - 1, -inner_y + 1)
+    # SP13-Buchse in der linken Seitenwand; die Mutter dreht sich in einer
+    # Tasche im Ring, die nach unten ins Fach offen ist
+    part -= _ycyl(d.SP13_X, SP13_Z, d.SP13_NUT_SPACE / 2, SP13_Y_IN, inner_y + 0.01)
+    part -= _box(d.SP13_X - d.SP13_NUT_SPACE / 2, d.SP13_X + d.SP13_NUT_SPACE / 2,
+                 SP13_Y_IN, inner_y + 0.01, CARRIER_TOP_Z - 1, SP13_Z)
+    part -= _ycyl(d.SP13_X, SP13_Z, d.SP13_HOLE_D / 2, inner_y - 1, d.HALF_WIDTH + 1)
     return part
 
 
 def _rear_ledge(profile):
-    # Profil liegt in XZ; als Prisma ueber die Breite der Leiste
-    h = REAR_LEDGE_HALF_Y
-    return Pos(0, h, 0) * extrude(Plane.XZ * profile, 2 * h)
+    # Profil liegt in XZ; als Prisma je Seite neben der USB-C-Buchse
+    y0, y1 = REAR_LEDGE_Y
+    return Pos(0, y1, 0) * extrude(Plane.XZ * profile, y1 - y0) + Pos(0, -y0, 0) * extrude(Plane.XZ * profile, y1 - y0)
 
 
 def build_deckel():
@@ -263,6 +336,7 @@ def build_klemme(side):
 def build_all():
     parts = {
         "fl_traeger": build_traeger(),
+        "fl_adapter": build_adapter(),
         "fl_ring": build_ring(),
         "fl_deckel": build_deckel(),
         "fl_klemme_links": build_klemme("links"),
@@ -276,10 +350,10 @@ def build_all():
 # --- Bezugskoerper ---------------------------------------------------------------------
 FRAME_REFS = ("ref_lenker", "ref_vorbau", "ref_klemmung", "ref_frontschrauben", "ref_schaftklemmung",
               "ref_ahead_kappe", "ref_gabelschaft")
-ELECTRONICS_REFS = ("ref_modul", "ref_esp32", "ref_schalter", "ref_usbc", "ref_verschraubung", "ref_kabel",
+ELECTRONICS_REFS = ("ref_modul", "ref_esp32", "ref_schalter", "ref_usbc", "ref_stecker", "ref_kabel",
                     "ref_wago", "ref_winkelstecker")
-# das Kabel steckt in der Verschraubung
-ELECTRONICS_ALLOWED = {("ref_verschraubung", "ref_kabel")}
+# das Kabel steckt im Stecker
+ELECTRONICS_ALLOWED = {("ref_stecker", "ref_kabel")}
 
 
 def _along(axis_xy, origin_xy, r, s0, s1):
@@ -318,18 +392,22 @@ def reference_solids():
     refs["ref_ahead_kappe"] = _along(STEERER_UP, (STEERER_X, 0), d.TOP_CAP_D / 2, h, h + d.TOP_CAP_HEIGHT)
     refs["ref_gabelschaft"] = _along(STEERER_UP, (STEERER_X, 0), d.STEERER_D / 2, -h - 120, -h)
 
+    inner_y = d.HALF_WIDTH - d.WALL
     refs["ref_modul"] = _slab(_module_face(), MODULE_BOTTOM_Z, GLASS_TOP_Z)
     refs["ref_esp32"] = _box(ESP_X[0], ESP_X[1], -d.ESP_LENGTH / 2, d.ESP_LENGTH / 2, ESP_BOTTOM_Z, ESP_TOP_Z)
     body = d.PANEL_BODY_DEPTH
-    refs["ref_schalter"] = _xcyl(d.PANEL_Y, PANEL_Z, 6.0, REAR_INNER_X, REAR_INNER_X + body) + _xcyl(
-        d.PANEL_Y, PANEL_Z, 7.5, REAR_X - 4, REAR_X)
-    refs["ref_usbc"] = _xcyl(-d.PANEL_Y, PANEL_Z, 6.0, REAR_INNER_X, REAR_INNER_X + body) + _xcyl(
-        -d.PANEL_Y, PANEL_Z, 7.5, REAR_X - 2.5, REAR_X)
-    refs["ref_verschraubung"] = _ycyl(d.GLAND_X, GLAND_Z, 11.0, d.HALF_WIDTH, d.HALF_WIDTH + d.GLAND_OUTSIDE_LENGTH) + _ycyl(
-        d.GLAND_X, GLAND_Z, 11.0, GLAND_Y_IN + 1.0, GLAND_Y_IN + 6.0)
-    refs["ref_kabel"] = _ycyl(d.GLAND_X, GLAND_Z, d.CABLE_D / 2, GLAND_Y_IN, d.HALF_WIDTH + d.GLAND_OUTSIDE_LENGTH + 25)
+    refs["ref_schalter"] = _ycyl(d.SWITCH_X, PANEL_Z, 6.0, -inner_y, -inner_y + body) + _ycyl(
+        d.SWITCH_X, PANEL_Z, 7.5, -d.HALF_WIDTH - 4, -d.HALF_WIDTH)
+    refs["ref_usbc"] = _xcyl(d.USBC_Y, PANEL_Z, 6.0, REAR_INNER_X, REAR_INNER_X + body) + _xcyl(
+        d.USBC_Y, PANEL_Z, 7.5, REAR_X - 2.5, REAR_X)
+    # SP13: Koerper mit Loetfahnen innen, Flansch aussen, Stecker samt Kabel
+    refs["ref_stecker"] = (_ycyl(d.SP13_X, SP13_Z, d.SP13_BODY_D / 2, inner_y - d.SP13_BODY_DEPTH, inner_y)
+                           + _ycyl(d.SP13_X, SP13_Z, d.SP13_FLANGE_D / 2, d.HALF_WIDTH, d.HALF_WIDTH + 2)
+                           + _ycyl(d.SP13_X, SP13_Z, d.SP13_PLUG_D / 2, d.HALF_WIDTH + 2, d.HALF_WIDTH + d.SP13_PLUG_LENGTH))
+    refs["ref_kabel"] = _ycyl(d.SP13_X, SP13_Z, d.CABLE_D / 2, d.HALF_WIDTH + d.SP13_PLUG_LENGTH - 5,
+                              d.HALF_WIDTH + d.SP13_PLUG_LENGTH + 25)
     wx, wy, wz = d.WAGO_ZONE
-    refs["ref_wago"] = _box(ESP_X[0] - 1.5 - wx, ESP_X[0] - 1.5, -wy / 2, wy / 2, CARRIER_TOP_Z, CARRIER_TOP_Z + wz)
+    refs["ref_wago"] = _box(ESP_X[0] - 0.5 - wx, ESP_X[0] - 0.5, -wy / 2, wy / 2, CARRIER_TOP_Z, CARRIER_TOP_Z + wz)
     plug_x = (XC + d.MODULE_USB_X[0] + 4, XC + d.MODULE_USB_X[1] - 4)
     refs["ref_winkelstecker"] = _box(plug_x[0], plug_x[1], -d.MODULE_R, -(d.MODULE_R + d.USB_PLUG_SPACE - 0.6),
                                      GLASS_TOP_Z - d.MODULE_USB_DEPTH[1] + 2, GLASS_TOP_Z - d.MODULE_USB_DEPTH[0])
@@ -379,6 +457,16 @@ def selfcheck(parts):
     clamp_engagement = CLAMP_SEAT_Z + d.CLAMP_SCREW_LENGTH - CLAMP_TOP_Z
     if clamp_engagement < 5.0:
         failures.append(f"Klemmschraube: nur {clamp_engagement:.1f} mm in der Buchse")
+    lock_engagement = d.LOCK_SCREW_LENGTH - d.LOCK_TAB_THICKNESS - d.LOCK_GAP
+    if not 4.0 <= lock_engagement <= d.M3_INSERT_DEPTH:
+        failures.append(f"Sicherungsschraube: {lock_engagement:.1f} mm in der Buchse (Buchse {d.M3_INSERT_DEPTH:.0f})")
+
+    # Aufschieben von vorne: der Traeger darf auf dem Weg nirgends anstossen
+    slide = parts["fl_traeger"]
+    for shift in (2.0, 10.0, 30.0, 60.0):
+        v = _overlap(Pos(shift, 0, 0) * slide, parts["fl_adapter"])
+        if v > 0.01:
+            failures.append(f"Aufschieben: Traeger stoesst {shift:.0f} mm vor der Endlage an ({v:.2f} mm3)")
 
     # Rueckwand vor der Ahead-Kappe
     cap_front = STEERER_X + STEERER_UP[0] * (d.STEERER_CLAMP_HEIGHT / 2) + d.TOP_CAP_D / 2
@@ -394,9 +482,11 @@ def selfcheck(parts):
 
 
 # Drucklage: kopfueber heisst Oberseite (lokal +z) aufs Bett
-PRINT_UPSIDE_DOWN = {"fl_traeger": True, "fl_ring": True, "fl_deckel": True,
+PRINT_UPSIDE_DOWN = {"fl_traeger": True, "fl_adapter": True, "fl_ring": True, "fl_deckel": True,
                      "fl_klemme_links": False, "fl_klemme_rechts": False}
 OVERHANG_AREA_MAX = 100.0   # mm2 je Flaeche; die Auflagen fuer das Modul (2,5 mm breit) liegen darunter
+# Bekannte Bruecken (Hoehe in Gebrauchslage): werden gemeldet, nicht als Fehler
+BRIDGES = {"fl_adapter": ((GROOVE_BOTTOM_Z, "Decke der Nut"),)}
 
 
 def _overhang_failures(parts):
@@ -408,13 +498,20 @@ def _overhang_failures(parts):
         for face in p.faces():
             if face.normal_at(face.center()).Z < -0.72 and face.center().Z > bed + 0.2 \
                     and face.area > OVERHANG_AREA_MAX:
+                cz = -face.center().Z if PRINT_UPSIDE_DOWN[name] else face.center().Z   # Hoehe in Gebrauchslage
+                bridge = next((label for z, label in BRIDGES.get(name, ()) if abs(cz - z) < 0.05), None)
+                if bridge:
+                    bb = face.bounding_box()
+                    print(f"  Bruecke {name}: {bridge}, {min(bb.size.X, bb.size.Y):.1f} mm weit")
+                    continue
                 failures.append(f"{name}: Ueberhang {face.area:.0f} mm2, {face.center().Z - bed:.1f} mm ueber dem Bett")
     return failures
 
 
 def report(parts):
     print(f"Vorbau steigt {RISE_DEG:.1f} Grad, Display um denselben Winkel zum Fahrer geneigt")
-    print(f"Hoehen ueber der Lenkerachse (senkrecht zum Vorbau): Traeger {d.CARRIER_BOTTOM_Z:.1f}, "
+    print(f"Hoehen ueber der Lenkerachse (senkrecht zum Vorbau): Adapter {d.ADAPTER_BOTTOM_Z:.1f}, "
+          f"Boden {CARRIER_BOTTOM_Z:.1f}, "
           f"Fach {CARRIER_TOP_Z:.1f}..{MODULE_BOTTOM_Z:.1f}, Glas {GLASS_TOP_Z:.1f}, Oberkante {TOP_Z:.1f}")
     print(f"Grundriss lokal X {REAR_X:+.1f} .. {d.FRONT_X:+.1f} ({d.FRONT_X - REAR_X:.1f} lang), "
           f"Breite {2 * d.HALF_WIDTH:.1f}")
@@ -422,7 +519,7 @@ def report(parts):
           f"(Luft {MODULE_BOTTOM_Z - ESP_TOP_Z:.1f})")
     print(f"Schrauben: {len(d.LID_SCREWS)}x M2x{d.LID_SCREW_LENGTH:.0f} Ring->Deckel "
           f"(Kopf {LID_SEAT_Z - CARRIER_TOP_Z:.1f} mm tief), {len(d.BASE_SCREWS)}x M2x{d.BASE_SCREW_LENGTH:.0f} "
-          f"Traeger->Ring, 4x M3x{d.CLAMP_SCREW_LENGTH:.0f} Klemmen")
+          f"Traeger->Ring, 4x M3x{d.CLAMP_SCREW_LENGTH:.0f} Klemmen, 1x M3x{d.LOCK_SCREW_LENGTH:.0f} Raendel Sicherung")
     for name, part in parts.items():
         bb = part.bounding_box()
         print(f"  {name:18s} vol={part.volume / 1000:6.1f}cm3  X{bb.min.X:+7.1f}..{bb.max.X:+6.1f}  "

@@ -7,10 +7,10 @@ Erster Entwurf. Herkunft jedes Werts steht dabei:
   [DATENBLATT] aus Herstellerangaben
   [GESCHAETZT] am Rad bzw. am Bauteil nachzumessen
 
-Konzept: Das Gehaeuse sitzt oben auf Vorbau und Lenker. Vorne umgreift der
-Traeger den Lenker links und rechts neben der Vorbau-Klemmung (je eine
-Klemmschale, Schrauben von unten), hinten liegt ein Fuss mit Gummi auf dem
-Vorbau. Das Modul liegt oben, darunter ein Fach fuer den ESP32 (Bluetooth
+Konzept: Das Gehaeuse sitzt oben auf Vorbau und Lenker. Ein Lenkeradapter
+umgreift den Lenker links und rechts neben der Vorbau-Klemmung (je eine
+Klemmschale, Schrauben von unten) und liegt hinten mit einem Fuss auf dem
+Vorbau; das Gehaeuse wird auf seine Schwalbenschwanz-Schiene geschoben. Das Modul liegt oben, darunter ein Fach fuer den ESP32 (Bluetooth
 Classic zum Forumslader), die Wago-Klemmen, Schalter und USB-C-Buchse.
 
 Koordinaten (lokal, im Vorbau-System):
@@ -26,21 +26,21 @@ waagerecht und +Z senkrecht nach oben.
 # Blendr-kompatibel, 7 Grad", Laenge je nach Rahmengroesse 60..100 mm;
 # Lenker "Bontrager Elite Gravel", Klemmung 31,8; Gabelschaft 1 1/8".
 BAR_D = 31.8
-BAR_CLAMP_ZONE_HALF = 55.0      # so weit ist der Lenker noch 31,8 dick [GESCHAETZT]
+BAR_CLAMP_ZONE_HALF = 65.0      # rechts noch 45 mm neben der Frontplatte 31,8, dann Absatz; links mehr [FOTO 2026-11-12]
 BAR_TOPS_D = 23.8               # nur fuer den Bezugskoerper
 
-STEM_LENGTH = 70.0              # Lenkerachse -> Schaftachse [GESCHAETZT: Groesse?]
+STEM_LENGTH = 90.0              # Lenkerachse -> Schaftachse [FOTO: 74 bis Vorderkante Schaftklemmung + R 19]
 STEM_ANGLE_DEG = 7.0            # Vorbau-Winkel gegen die Senkrechte auf den Schaft
 HEAD_ANGLE_DEG = 71.5           # Lenkwinkel [GESCHAETZT]
 STEM_NEGATIVE = True            # Vorbau "nach unten" montiert (-7 Grad) [GESCHAETZT]
 
-STEM_BODY_WIDTH = 36.0          # Vorbau-Koerper in Y [GESCHAETZT]
+STEM_BODY_WIDTH = 30.0          # Vorbau-Koerper in Y hinter der Frontplatte [FOTO, ca. 28..30]
 STEM_BODY_TOP = 17.0            # Oberkante Vorbau-Koerper ueber der Achse [GESCHAETZT]
 STEM_BODY_BOTTOM = -17.0
-BAR_CLAMP_OD = 40.8             # Klemmung um den Lenker, Aussen-D [GESCHAETZT]
-FACEPLATE_WIDTH = 46.0          # Klemmung/Frontplatte in Y [GESCHAETZT, 4-Schrauben-Platte]
-FACEPLATE_BOLT_Y = 15.0         # Schrauben der Frontplatte [GESCHAETZT]
-FACEPLATE_BOLT_Z = 11.5
+BAR_CLAMP_OD = 38.0             # Frontplatte um den Lenker, Aussen-D [FOTO, ca. 37..38]
+FACEPLATE_WIDTH = 40.0          # Frontplatte in Y [FOTO, ca. 39..40]
+FACEPLATE_BOLT_Y = 14.5         # Schrauben der Frontplatte [FOTO, ca. 29 quer, 18 uebereinander]
+FACEPLATE_BOLT_Z = 9.0
 FACEPLATE_BOLT_HEAD_D = 8.5
 FACEPLATE_BOLT_HEAD_PROUD = 5.5  # so weit stehen die Koepfe vor der Platte
 
@@ -84,24 +84,36 @@ ESP_CLEARANCE = 0.4
 # --- Einbauteile -------------------------------------------------------------
 # USB-C-Einbaubuchse, kleine Bauform [VORGABE: "12 mm Bohrung?"]: M12-Gewinde,
 # Bohrung wie beim Schalter 0,3 mm groesser, weil gedruckte Loecher schrumpfen.
+# Lage: USB-C mittig in der Rueckwand, Schalter rechts in der Seitenwand
+# (spiegelbildlich zur SP13-Buchse links) -- drei Buchsen in einer Ecke
+# kreuzten sich mit ihren Koerpern.
 USBC_HOLE_D = 12.3
+USBC_Y = 0.0
 SWITCH_HOLE_D = 12.3             # wie im runden Gehaeuse (D 12) [VORGABE dort]
+SWITCH_X = -27.0
 PANEL_NUT_SPACE = 16.0           # Mutter muss sich drehen lassen (D 16)
+PANEL_NUT_DEPTH = 7.0            # Tasche innen hinter der Seitenwand (Schalter)
 PANEL_BODY_DEPTH = 14.0          # Platz hinter der Wand
-PANEL_Y = 21.5                   # Abstand von der Mitte
+PANEL_Z_ABOVE_FLOOR = 8.5        # Achse ueber dem Boden: halbe Mutter + Luft
 # Kabel vom Forumslader: 3 x 1,5 mm^2 (5 V, 12 V Akku, GND) [VORGABE].
-# H05VV-F 3G1,5 ist ca. 8,5 mm dick [GESCHAETZT]. Wasserdicht ueber eine
-# Kabelverschraubung M16 x 1,5 (Klemmbereich ca. 4,5..10 mm) [VORGABE].
-# In der Rueckwand ist dafuer kein Platz: die Mutter (SW 19, ueber Eck 22)
-# reicht dort bis unter das Kinn des Moduls. Sie sitzt deshalb hinten in der
-# linken Seitenwand, wo der Ring oberhalb des Fachs massiv ist.
+# H05VV-F 3G1,5 ist ca. 8,5 mm dick [GESCHAETZT]. Weil das Gehaeuse steckbar
+# ist, wird auch das Kabel getrennt: Einbaubuchse SP13, 3-polig, IP68
+# [VORGABE 2026-11-12], Kabel mit Gegenstecker. In der Rueckwand ist dafuer
+# kein Platz (die Mutter reicht bis unter das Kinn des Moduls), sie sitzt
+# hinten in der linken Seitenwand, wo der Ring oberhalb des Fachs massiv ist.
+# Masse der SP13-Buchse [GESCHAETZT, am Teil nachmessen]: Gewinde M13,
+# Flansch D 18, Mutter innen SW 16 (ueber Eck ca. 18), Koerper mit Loetfahnen
+# ca. 20 mm hinter der Wand, Stecker aussen D 17 und ca. 40 mm lang.
 CABLE_D = 8.5
-GLAND_HOLE_D = 16.5              # M16 + 0,5 (gedruckte Loecher schrumpfen)
-GLAND_NUT_SPACE = 23.0           # Mutter muss sich drehen lassen (ueber Eck 22)
-GLAND_NUT_DEPTH = 7.0            # Platz innen hinter der Wand (Mutter ca. 5)
-GLAND_SEAL_D = 24.0              # ebene Dichtflaeche aussen
-GLAND_OUTSIDE_LENGTH = 22.0      # Hutmutter samt Koerper aussen [GESCHAETZT]
-GLAND_X = -27.0
+SP13_HOLE_D = 13.5               # M13 + 0,5 (gedruckte Loecher schrumpfen)
+SP13_NUT_SPACE = 19.5            # Mutter muss sich drehen lassen
+SP13_NUT_DEPTH = 7.0             # Tasche innen hinter der Wand (Mutter ca. 4)
+SP13_FLANGE_D = 18.0             # ebene Dichtflaeche aussen
+SP13_BODY_D = 13.0               # hinter der Mutter (Loetfahnen)
+SP13_BODY_DEPTH = 20.0           # Koerper samt Loetfahnen hinter der Wand
+SP13_PLUG_D = 17.0
+SP13_PLUG_LENGTH = 40.0
+SP13_X = -27.0
 # Wago 221 fuer die Verteilung [ALT-FL "Pocket Kabelfuehrung / Wago 221"]
 WAGO_ZONE = (13.0, 22.0, 9.0)    # x, y, z
 
@@ -114,9 +126,39 @@ REAR_CORNER_R = 8.0
 MODULE_CENTER_X = -10.5          # Kreismitte des Moduls
 REAR_GAP_TO_TOPCAP = 3.0         # Luft zwischen Rueckwand und Ahead-Kappe
 
-CARRIER_BOTTOM_Z = 22.0          # 1,6 mm ueber der Lenkerklemmung (R 20,4) [GESCHAETZT]
-CARRIER_THICKNESS = 4.0
-BAY_HEIGHT = 16.5                # Fach unter dem Modul: Mutter D 16 + Luft
+# Steckbar [VORGABE 2026-11-12]: Der Lenkeradapter (Klemmschalen, Fuss, dazwischen
+# eine Platte mit Schwalbenschwanz-Nut) bleibt am Rad. Unter dem Gehaeuseboden
+# haengt die Schiene; das Gehaeuse wird von vorne nach hinten aufgeschoben, bis
+# es sich in der verjuengten Nut festkeilt, und mit einer M3-Raendelschraube
+# von unten gesichert. (Ein verjuengter Schwalbenschwanz laesst sich nur vom
+# breiten Ende her einschieben.) Die Nut liegt im Adapter und nicht im
+# Boden, weil nur so beide Teile ohne Stuetzen kopfueber druckbar sind (die
+# Schiene steht dann nach oben und wird breiter, die Nut-Decke ist eine Bruecke
+# von 22 mm).
+ADAPTER_BOTTOM_Z = 20.5          # Platte: 1,5 mm ueber der Frontplatte (R 19) [FOTO]
+ADAPTER_SKIN = 2.5               # Platte unter der Nut
+ADAPTER_REAR_X = -46.0           # 0,6 mm vor der Rueckwand des Gehaeuses
+ADAPTER_REAR_HALF_Y = 32.0       # Platte hinter den Klemmschalen (ueber dem Vorbau, 3,5 mm Luft)
+RAIL_ROOT_WIDTH = 18.0           # Schiene am Boden ...
+RAIL_TIP_WIDTH = 22.0            # ... und unten (Flanke 26,6 Grad gegen senkrecht)
+RAIL_HEIGHT = 4.0
+RAIL_TAPER = 1.2                 # hinten so viel schmaler als vorne: von vorne eingeschoben keilt es sich fest
+RAIL_FRONT_X = 23.5
+RAIL_REAR_X = -41.0
+RAIL_CLEARANCE = 0.2             # Nut je Seite und unten
+RAIL_STOP_GAP = 0.3              # Nutende hinter der Schiene in gezeichneter Stellung
+# Sicherung: Buchse in einem Klotz unter dem Boden, rechts neben der
+# Adapterplatte; die Raendelschraube kommt von unten durch eine Lasche des
+# Adapters (hinter der Klemmschale, neben dem Vorbau). Ein Block hinter dem
+# Klotz ist zugleich der hintere Anschlag.
+LOCK_SCREW = (-36.0, -36.0)
+LOCK_BOSS = (8.0, 7.0, 2.7)      # Klotz unter dem Boden: x, y, Hoehe
+LOCK_TAB_THICKNESS = 3.6         # Lasche des Adapters unter dem Klotz
+LOCK_SCREW_LENGTH = 8.0          # 3,6 Lasche + 4,4 in der Buchse
+LOCK_GAP = 0.2
+ADAPTER_PLATE = ADAPTER_SKIN + RAIL_HEIGHT
+CARRIER_THICKNESS = 4.0          # Gehaeuseboden
+BAY_HEIGHT = 17.0                # Fach unter dem Modul: Mutter D 16 + Luft + Buchse der Sicherung
 LEDGE_WIDTH = 2.5                # Auflage fuer das Modul
 LEDGE_THICKNESS = 1.5
 LIP = 1.6                        # Deckel ueber dem Glas
@@ -124,8 +166,8 @@ DECKEL_THICKNESS = 4.8           # M2x3-Buchse in 4 mm Bohrung + 0,8 Deckschicht
 TOP_CHAMFER = 2.0
 
 # --- Klemmung am Lenker -------------------------------------------------------
-CLAMP_Y_IN = 24.0                # neben der Frontplatte (46 breit) + 1 mm
-CLAMP_Y_OUT = 35.0
+CLAMP_Y_IN = 21.5                # neben der Frontplatte (40 breit) + 1,5 mm
+CLAMP_Y_OUT = 32.5
 CLAMP_HALF_X = 23.5
 CLAMP_RUBBER = 0.5               # Gummiband im Sitz
 CLAMP_SPLIT_GAP = 1.0            # Klemmspalt
@@ -154,12 +196,13 @@ BASE_SCREW_LENGTH = 6.0          # Traeger -> Ring
 
 # Schraubenlagen (lokal x, y)
 LID_SCREWS = ((24.0, 0.0), (-42.0, 33.0), (-42.0, -33.0))
-BASE_SCREWS = ((24.0, 13.0), (24.0, -13.0), (-45.0, 10.0), (-45.0, -10.0))
+BASE_SCREWS = ((24.0, 18.0), (24.0, -18.0), (-43.5, 13.0), (-43.5, -13.0))   # neben Schiene und USB-C
 
 # --- Farben im STEP ---------------------------------------------------------------
 COLOR_FRAME = (0.25, 0.25, 0.27)
 COLOR_ELECTRONICS = (0.85, 0.10, 0.10)
 PART_COLORS = {
+    "fl_adapter": (0.55, 0.35, 0.80),     # violett
     "fl_traeger": (0.15, 0.45, 0.90),     # blau
     "fl_ring": (1.00, 0.80, 0.10),        # gelb
     "fl_deckel": (0.20, 0.75, 0.35),      # gruen
