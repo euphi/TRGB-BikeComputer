@@ -51,6 +51,12 @@ Vorbau um 11,5°, um diesen Winkel ist das Display zum Fahrer geneigt.
   Y ±21,5 … ±32,5, 47 mm lang), darunter je eine Klemmschale mit 2× M3 von unten. Sitz
   Ø 32,8 für 0,5 mm Gummiband, 1 mm Klemmspalt. Die Schalen enden 12,5 mm neben der
   Frontplatte; rechts ist der Lenker noch 45 mm lang 31,8 dick.
+- **Sattel** zwischen den Schalen **[VORGABE: der Adapter soll als Ganzes aufsitzen]**:
+  umschließt die Frontplatte des Vorbaus oben wie die Schalen den Lenker (R 19 + 0,5 mm
+  Gummi), Flanken bis 10 mm über die Lenkerachse. Vorne endet er 1 mm über den
+  Schraubenköpfen der Frontplatte (ab X +12 nur noch Z ≥ 14,5), hinten 1 mm über dem
+  Vorbau-Körper (ab X −4 nur noch Z ≥ 18). Die Frontplatte ist dabei als Zylinder Ø 38
+  genähert — die echte hat Schraubenbuckel, den Rest füllt Moosgummi.
 - **Platte** 6,5 mm (Z 20,5 … 27) zwischen den Schalen und nach hinten über den Vorbau
   (3,5 mm Luft zur Vorbau-Oberkante), hinten ein **Fuß** (12 × 28 mm) mit 1 mm Gummi auf
   dem Vorbau. Er nimmt das Gewicht und verhindert das Abkippen nach hinten unten.
@@ -81,7 +87,7 @@ Von oben nach unten (Höhen senkrecht zum Vorbau, über der Lenkerachse):
 | `fl_deckel` | 64,6 … 69,4 | Platte 4,8 mm, Fenster Ø 55 mit 45°-Fase, Glasstufe 3,2 mm |
 | `fl_ring` | 31,0 … 64,6 | oben Tasche für das Modul, unten Fach 17 mm hoch |
 | `fl_traeger` | 27,0 … 31,0 | Boden 4 mm, darunter die Schiene (bis 23,0) und der Klotz der Sicherung |
-| `fl_adapter` | 0,5 … 27,0 | Platte mit Nut, obere Lenkerschalen, Fuß, Lasche |
+| `fl_adapter` | 0,5 … 27,0 | Platte mit Nut, obere Lenkerschalen, Sattel über der Frontplatte, Fuß, Lasche |
 | `fl_klemme_*` | −21,0 … −0,5 | untere Lenkerschalen |
 
 Grundriss 74,6 × 80 mm (vorne Ecken R 18, hinten R 8). Glas 67,8 mm über der
@@ -141,7 +147,7 @@ aufschieben, bis es klemmt, Rändelschraube von unten, Kabel einstecken.
 | `fl_deckel` | Oberseite aufs Bett | Fensterfase und Außenfase 45° |
 | `fl_ring` | **kopfüber** (Fuge zum Deckel aufs Bett) | aufrecht wären die Decken über dem Fach freie Überhänge; kopfüber hängen nur die 2,5 mm breiten Modulauflagen |
 | `fl_traeger` | **kopfüber** (ebene Oberseite aufs Bett) | Schiene und Klotz stehen nach oben, die Schiene wird nach oben breiter (26,6°) |
-| `fl_adapter` | **kopfüber** (Plattenoberseite aufs Bett) | Lenkerschalen und Fuß nach oben offen; **die Decke der Nut ist eine Brücke von 22,6 mm**; die Lasche hängt 2,9 mm über dem Bett, hinten vom Anschlagblock und innen von der Platte gestützt |
+| `fl_adapter` | **kopfüber** (Plattenoberseite aufs Bett) | Lenkerschalen, Sattel und Fuß nach oben offen; **die Decke der Nut ist eine Brücke von 22,6 mm**; die Lasche hängt 2,9 mm über dem Bett, hinten vom Anschlagblock und innen von der Platte gestützt |
 | `fl_klemme_*` | wie eingebaut | Sitz nach oben offen |
 
 Die Nut liegt im Adapter und nicht im Boden, weil nur so beide Teile ohne Stützen

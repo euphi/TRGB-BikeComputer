@@ -224,6 +224,16 @@ def build_adapter():
             part -= _vcyl(sx * d.CLAMP_SCREW_X, s * CLAMP_Y_MID, d.M3_INSERT_HOLE_D / 2,
                           CLAMP_TOP_Z - 0.1, CLAMP_TOP_Z + d.M3_INSERT_DEPTH)
 
+    # Sattel zwischen den Schalen ueber der Frontplatte
+    saddle = _box(-d.CLAMP_HALF_X, d.CLAMP_HALF_X, -d.CLAMP_Y_IN - 0.01, d.CLAMP_Y_IN + 0.01,
+                  d.SADDLE_BOTTOM_Z, d.ADAPTER_BOTTOM_Z + 0.01)
+    saddle -= _ycyl(0, 0, d.BAR_CLAMP_OD / 2 + d.CLAMP_RUBBER, -d.CLAMP_Y_IN - 1, d.CLAMP_Y_IN + 1)
+    saddle -= _box(d.SADDLE_FRONT_X, d.CLAMP_HALF_X + 1, -d.CLAMP_Y_IN - 1, d.CLAMP_Y_IN + 1,
+                   0, d.FACEPLATE_BOLT_Z + d.FACEPLATE_BOLT_HEAD_D / 2 + d.SADDLE_CLEARANCE)
+    saddle -= _box(-d.CLAMP_HALF_X - 1, d.SADDLE_REAR_X, -d.CLAMP_Y_IN - 1, d.CLAMP_Y_IN + 1,
+                   0, d.STEM_BODY_TOP + d.SADDLE_CLEARANCE)
+    part += saddle & _slab(_outline(), -50, 50)
+
     # Fuss auf dem Vorbau (Gummi dazwischen)
     foot_y = d.STEM_BODY_WIDTH / 2 - 1.0
     part += _box(d.FOOT_X[0], d.FOOT_X[1], -foot_y, foot_y,
@@ -377,7 +387,7 @@ def reference_solids():
         bar += _ycyl(0, 0, d.BAR_TOPS_D / 2, y0, y1)
     refs["ref_lenker"] = bar
     w = d.STEM_BODY_WIDTH / 2
-    refs["ref_vorbau"] = _box(STEERER_X, -d.BAR_CLAMP_OD / 2 + 4, -w, w, d.STEM_BODY_BOTTOM, d.STEM_BODY_TOP)
+    refs["ref_vorbau"] = _box(STEERER_X, d.SADDLE_REAR_X - 1, -w, w, d.STEM_BODY_BOTTOM, d.STEM_BODY_TOP)
     refs["ref_klemmung"] = _ycyl(0, 0, d.BAR_CLAMP_OD / 2, -d.FACEPLATE_WIDTH / 2, d.FACEPLATE_WIDTH / 2) - _ycyl(
         0, 0, d.BAR_D / 2, -d.FACEPLATE_WIDTH, d.FACEPLATE_WIDTH)
     bolt_x = math.sqrt((d.BAR_CLAMP_OD / 2) ** 2 - d.FACEPLATE_BOLT_Z ** 2)

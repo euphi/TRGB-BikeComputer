@@ -175,6 +175,16 @@ CLAMP_BELOW = 21.0               # Unterschale reicht so tief unter die Lenkerac
 CLAMP_SCREW_X = 19.6
 CLAMP_SCREW_LENGTH = 16.0
 
+# Sattel zwischen den Schalen [VORGABE 2026-11-12: der Adapter soll als Ganzes
+# aufsitzen]: umschliesst die Frontplatte oben wie die Schalen den Lenker, Luft
+# fuer Gummi wie dort. Die Frontplatte ist als Zylinder D 38 genaehert -- die
+# echte hat Schraubenbuckel, die Luft fuellt Moosgummi. Vorne enden die Flanken
+# ueber den Schraubenkoepfen, hinten ueber dem Vorbau-Koerper.
+SADDLE_BOTTOM_Z = 10.0           # so tief reichen die Flanken des Sattels
+SADDLE_FRONT_X = 12.0            # davor bleibt es ueber den Schraubenkoepfen frei
+SADDLE_REAR_X = -4.0             # dahinter ueber dem Vorbau-Koerper (dort beginnt die Rundung)
+SADDLE_CLEARANCE = 1.0           # ueber Schraubenkoepfen und Vorbau-Koerper
+
 # Fuss hinten auf dem Vorbau
 FOOT_X = (-41.0, -29.0)
 FOOT_RUBBER = 1.0
