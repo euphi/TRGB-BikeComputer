@@ -184,6 +184,15 @@ SADDLE_BOTTOM_Z = 10.0           # so tief reichen die Flanken des Sattels
 SADDLE_FRONT_X = 12.0            # davor bleibt es ueber den Schraubenkoepfen frei
 SADDLE_REAR_X = -4.0             # dahinter ueber dem Vorbau-Koerper (dort beginnt die Rundung)
 SADDLE_CLEARANCE = 1.0           # ueber Schraubenkoepfen und Vorbau-Koerper
+# Zwischen den Schraubenbuckeln des Klemmkoerpers liegt der Lenker oben in einer
+# U-foermigen Aussparung frei [FOTO 2026-11-12, Draufsicht]: ca. 16 mm breit,
+# hinter der Trennfuge zur Frontplatte. Dort reicht eine Zunge des Sattels bis
+# auf den Lenker (Sitz wie die Schalen) und sichert gegen Verdrehen.
+# Laenge des U nach hinten im Foto verkuerzt -- nachmessen.
+U_WIDTH = 16.0
+U_FRONT_X = 0.0                  # Trennfuge Frontplatte/Klemmkoerper ueber der Lenkerachse [GESCHAETZT]
+U_LENGTH = 11.0                  # nach hinten [FOTO, perspektivisch verkuerzt; eher mehr]
+U_CLEARANCE = 1.0                # Zunge je Seite und hinten schmaler als das U
 
 # Fuss hinten auf dem Vorbau
 FOOT_X = (-41.0, -29.0)

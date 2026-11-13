@@ -57,6 +57,11 @@ Vorbau um 11,5°, um diesen Winkel ist das Display zum Fahrer geneigt.
   Schraubenköpfen der Frontplatte (ab X +12 nur noch Z ≥ 14,5), hinten 1 mm über dem
   Vorbau-Körper (ab X −4 nur noch Z ≥ 18). Die Frontplatte ist dabei als Zylinder Ø 38
   genähert — die echte hat Schraubenbuckel, den Rest füllt Moosgummi.
+- **Zunge** in der Mitte des Sattels: Zwischen den Schraubenbuckeln des Klemmkörpers
+  liegt der Lenker oben in einer U-förmigen Aussparung frei (Draufsicht-Foto, ~16 mm
+  breit). Dort reicht die Zunge (14 mm breit, 10 mm lang ab der Trennfuge nach hinten)
+  bis auf den Lenker und sitzt wie die Schalen mit 0,5 mm Gummi auf; sie sichert zugleich
+  gegen Verdrehen um die Lenkerachse. **Länge des U nachmessen** (im Foto verkürzt).
 - **Platte** 6,5 mm (Z 20,5 … 27) zwischen den Schalen und nach hinten über den Vorbau
   (3,5 mm Luft zur Vorbau-Oberkante), hinten ein **Fuß** (12 × 28 mm) mit 1 mm Gummi auf
   dem Vorbau. Er nimmt das Gewicht und verhindert das Abkippen nach hinten unten.
@@ -168,6 +173,7 @@ wird, was am Rad anliegt (Vorbau, Lenker).
 | ~~Frontplatte: Ø, Breite, Schrauben~~ | aus Fotos 2026-11-12: Ø 38, 40 breit, Schrauben ±14,5 / ±9 (±2 mm) | Unterkante Träger (20,5), Lenkerschalen ab ±21,5 |
 | ~~Lenker 31,8 mm bis~~ | aus Fotos: rechts ±65, links mehr | Lenkerschalen ±21,5 … ±32,5 |
 | Vorbau-Oberkante, Breite | 17 über der Achse (offen), Breite aus Foto ~30 | Fuß |
+| U zwischen den Schraubenbuckeln: Breite, Länge ab Trennfuge, Lage der Trennfuge | 16, 11 (verkürzt), Fuge über der Lenkerachse | Zunge des Sattels |
 | Spacer über dem Vorbau, Ahead-Kappe | keine, Kappe 6 mm | Freigang hinten |
 | ESP32: Maße | 55 × 28,5 × 5,1 | Lage im Fach |
 | SP13-Buchse: Gewinde, Flansch, Mutter, Tiefe innen, Stecker | M13, Ø 18, über Eck 18, 20 tief, Ø 17 × 40 | linke Seitenwand (Tasche Ø 19,5) |

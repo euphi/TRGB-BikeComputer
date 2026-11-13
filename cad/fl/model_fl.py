@@ -98,6 +98,7 @@ USB_CHAMBER_TOP_Z = GLASS_TOP_Z - d.MODULE_USB_DEPTH[0] + 2.0
 
 REAR_LEDGE_Y = (7.0, 17.0)   # je Seite, laesst die USB-C-Buchse in der Mitte frei
 
+U_REAR_X = d.U_FRONT_X - d.U_LENGTH + d.U_CLEARANCE   # Ende der Zunge
 CLAMP_Y_MID = (d.CLAMP_Y_IN + d.CLAMP_Y_OUT) / 2
 CLAMP_BORE_R = d.BAR_D / 2 + d.CLAMP_RUBBER
 CLAMP_TOP_Z = d.CLAMP_SPLIT_GAP / 2
@@ -232,7 +233,11 @@ def build_adapter():
                    0, d.FACEPLATE_BOLT_Z + d.FACEPLATE_BOLT_HEAD_D / 2 + d.SADDLE_CLEARANCE)
     saddle -= _box(-d.CLAMP_HALF_X - 1, d.SADDLE_REAR_X, -d.CLAMP_Y_IN - 1, d.CLAMP_Y_IN + 1,
                    0, d.STEM_BODY_TOP + d.SADDLE_CLEARANCE)
-    part += saddle & _slab(_outline(), -50, 50)
+    # Zunge in das U zwischen den Schraubenbuckeln, Sitz direkt auf dem Lenker
+    tongue = _box(U_REAR_X, d.U_FRONT_X, -d.U_WIDTH / 2 + d.U_CLEARANCE, d.U_WIDTH / 2 - d.U_CLEARANCE,
+                  d.SADDLE_BOTTOM_Z, d.ADAPTER_BOTTOM_Z + 0.01)
+    tongue -= _ycyl(0, 0, CLAMP_BORE_R, -d.U_WIDTH, d.U_WIDTH)
+    part += (saddle + tongue) & _slab(_outline(), -50, 50)
 
     # Fuss auf dem Vorbau (Gummi dazwischen)
     foot_y = d.STEM_BODY_WIDTH / 2 - 1.0
@@ -387,9 +392,11 @@ def reference_solids():
         bar += _ycyl(0, 0, d.BAR_TOPS_D / 2, y0, y1)
     refs["ref_lenker"] = bar
     w = d.STEM_BODY_WIDTH / 2
-    refs["ref_vorbau"] = _box(STEERER_X, d.SADDLE_REAR_X - 1, -w, w, d.STEM_BODY_BOTTOM, d.STEM_BODY_TOP)
+    refs["ref_vorbau"] = _box(STEERER_X, d.SADDLE_REAR_X - 1, -w, w, d.STEM_BODY_BOTTOM, d.STEM_BODY_TOP) - _box(
+        d.U_FRONT_X - d.U_LENGTH, d.U_FRONT_X + 1, -d.U_WIDTH / 2, d.U_WIDTH / 2, 0, 30)   # U-Aussparung
+    u_cut = _box(d.U_FRONT_X - d.U_LENGTH, d.U_FRONT_X, -d.U_WIDTH / 2, d.U_WIDTH / 2, 0, 30)   # U-Aussparung oben
     refs["ref_klemmung"] = _ycyl(0, 0, d.BAR_CLAMP_OD / 2, -d.FACEPLATE_WIDTH / 2, d.FACEPLATE_WIDTH / 2) - _ycyl(
-        0, 0, d.BAR_D / 2, -d.FACEPLATE_WIDTH, d.FACEPLATE_WIDTH)
+        0, 0, d.BAR_D / 2, -d.FACEPLATE_WIDTH, d.FACEPLATE_WIDTH) - u_cut
     bolt_x = math.sqrt((d.BAR_CLAMP_OD / 2) ** 2 - d.FACEPLATE_BOLT_Z ** 2)
     bolts = None
     for y in (d.FACEPLATE_BOLT_Y, -d.FACEPLATE_BOLT_Y):
