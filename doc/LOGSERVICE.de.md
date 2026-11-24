@@ -434,7 +434,8 @@ nimmt ihn mit. Die „neuen Kacheln“ einer geplanten Strecke zählen immer geg
 
 Eine Kachel zählt, wenn eine Strecke zwischen zwei Punkten sie kreuzt. Ein Abschnitt über
 2 km ohne Punkt (Tunnel, Zug, GPS weg) zählt nicht. Die Seite zeigt die Kennzahlen, „In BRouter
-planen“ öffnet BRouter-Web an derselben Stelle mit denselben Ebenen (`BIKELOG_PLANNER_URL`). Die
+planen“ öffnet BRouter-Web an derselben Stelle mit denselben Ebenen (`BIKELOG_PLANNER_URL`; unter
+`*.localhost`, etwa über einen SSH-Tunnel, `brouter.localhost` am selben Port). Die
 Seite einer geplanten Strecke nennt, wie viele **neue Kacheln** und Squadrats sie bringen würde.
 
 Quellen, alle unter `<data>/map/`

@@ -420,7 +420,8 @@ tiles" always count against all rides.
 
 A tile counts when the line between two points crosses it. A stretch of more than 2 km without
 a point (tunnel, train, GPS lost) does not count. The page shows the figures; "In BRouter
-planen" opens BRouter-Web at the same spot with the same layers (`BIKELOG_PLANNER_URL`). A
+planen" opens BRouter-Web at the same spot with the same layers (`BIKELOG_PLANNER_URL`; under
+`*.localhost`, e.g. through an SSH tunnel, `brouter.localhost` on the same port). A
 planned route's page says how many **new tiles** and squadrats it would add.
 
 Sources, all under `<data>/map/`

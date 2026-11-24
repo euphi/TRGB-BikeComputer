@@ -1590,10 +1590,12 @@ async function figures(){const n=++asked,q=period?period.query():'',box=document
  catch(err){if(n===asked){box.style.opacity='';note.textContent=' Die Zahlen oben ließen sich nicht aktualisieren.'}}}
 if(period&&period.query())figures();
 const plan=document.getElementById('plan');
+// through the SSH tunnel (*.localhost vhosts) the planner is brouter.localhost on the same port
+const planner=/\.localhost$/.test(location.hostname)?location.protocol+'//brouter.localhost'+(location.port?':'+location.port:''):cfg.planner;
 function upd(){const c=map.getCenter(),z=map.getZoom();
  localStorage.setItem('bikelog.map.view',JSON.stringify({c:[c.lat,c.lng],z}));
  if(plan){const names=['standard'].concat(Object.keys(over).filter(n=>map.hasLayer(over[n])));
-  plan.href=cfg.planner+'/'+(period?'?'+period.link():'')+'#map='+z+'/'+c.lat.toFixed(5)+'/'+c.lng.toFixed(5)+'/'+names.map(encodeURIComponent).join(',')}}
+  plan.href=planner+'/'+(period?'?'+period.link():'')+'#map='+z+'/'+c.lat.toFixed(5)+'/'+c.lng.toFixed(5)+'/'+names.map(encodeURIComponent).join(',')}}
 map.on('moveend overlayadd overlayremove',upd);upd();
 })();
 """
