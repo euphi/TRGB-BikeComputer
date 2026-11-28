@@ -85,7 +85,7 @@ Rules:
   hardly any stack left"). Pattern: `Statistics::requestPersist()` only sets a flag, the
   write happens in the next `cycle()`.
 
-## Probably at most 3 BLE connections (suspected, not yet measured)
+## NimBLE's default is 3 BLE connections
 
 The test ride of 2026-10-04: TrailBridge, heart-rate belt and speed sensor connected, the cadence
 sensor (`CYCPLUS C3`) was found 7 times in a row and every `connect()` failed at once ("Can't
@@ -99,7 +99,8 @@ library with `-DCONFIG_BT_NIMBLE_MAX_CONNECTIONS=4` -- every connection costs in
 The log line of a failed connect now says how many other peers were connected; failures always at 3
 would confirm it. Since 2026-10-09 every environment builds with
 `CONFIG_BT_NIMBLE_MAX_CONNECTIONS=5` through `custom_sdkconfig` (next section; the fifth is for a
-power meter); it runs on the device, more than one peer at once has not been tried yet.
+power meter). On 2026-11-22 WiFi + four BLE peers ran on the device without a crash, but with
+only 4172 bytes of internal heap left at the lowest point ([internal heap](#the-internal-heap-is-the-scarce-resource)).
 
 ## `custom_sdkconfig` (hybrid compile) rebuilds the shared framework package
 

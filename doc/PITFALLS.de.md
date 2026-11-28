@@ -95,7 +95,7 @@ Regeln:
   „UI-Task: kaum Stack übrig"). Muster: `Statistics::requestPersist()` setzt
   nur ein Flag, geschrieben wird im nächsten `cycle()`.
 
-## Vermutlich höchstens 3 BLE-Verbindungen (Verdacht, noch nicht gemessen)
+## NimBLE hat standardmäßig 3 BLE-Verbindungen
 
 Testfahrt 2026-10-04: TrailBridge, Brustgurt und Speed-Sensor waren verbunden, der
 Cadence-Sensor (`CYCPLUS C3`) wurde 7-mal hintereinander gefunden und jedes `connect()`
@@ -109,8 +109,9 @@ wenn ein Connect scheitert. Eine Lösung braucht eine andere sdkconfig (pioardui
 `-DCONFIG_BT_NIMBLE_MAX_CONNECTIONS=4` -- jede Verbindung kostet internes RAM. Die Logzeile eines gescheiterten Connects nennt jetzt, wie viele andere Gegenstellen verbunden
 waren; Fehlschläge immer bei 3 würden den Verdacht bestätigen. Seit 2026-10-09 bauen alle
 Environments über `custom_sdkconfig` mit `CONFIG_BT_NIMBLE_MAX_CONNECTIONS=5` (nächster Abschnitt;
-die fünfte ist für einen Leistungsmesser); das läuft auf dem Gerät, mehr als eine Gegenstelle
-gleichzeitig ist noch nicht ausprobiert.
+die fünfte ist für einen Leistungsmesser). Am 2026-11-22 liefen WLAN + vier BLE-Gegenstellen auf
+dem Gerät ohne Absturz, am tiefsten Punkt aber mit nur 4172 Byte internem Heap
+([interner Heap](#interner-heap-ist-das-knappe-gut)).
 
 ## `custom_sdkconfig` (Hybrid-Compile) baut das gemeinsame Framework-Paket um
 

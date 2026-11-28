@@ -28,11 +28,16 @@ Help is welcome, especially where marked.
 
 Open, to be fixed.
 
-- **A fourth BLE device does not connect**: with speed sensor, heart-rate strap and
-  TrailBridge connected, the cadence sensor stayed out on the test ride. The suspected
-  cause is the BLE stack's limit of three connections ([pitfalls](PITFALLS.md)). The
-  firmware is now built with five; it runs on the device, but four peers at once have not been
-  tried yet.
+- **Crash when setting off with the home WiFi** (2026-10-24): WiFi still connected and four BLE
+  peers connecting at once -- after that nothing more reached the SD card (last `MEM` line:
+  12.5 KB internal free, DMA 4.9 KB), a panic about 12 minutes later. Suspected: DMA heap too
+  low, SD write errors, later out of memory. Without WiFi the ride ran stable; WiFi + four peers
+  ran without a crash on 2026-11-22, lowest free internal heap 4172 bytes. Proposal: keep
+  the write error counters across a reset (RTC RAM or NVS), because in exactly this case the SD
+  log takes nothing more.
+- **A climb's category can drop again in the rolling profile**: it is computed from the steep
+  core inside the current window, so it can sink once the rider is past the core. It should
+  be held per climb (id).
 - **The map's phone filter misjudges trips** (`Tools/bikelog/tripmode.py`): on the first import it
   dropped 16 cycling trips or parts (descents over 55 km/h for a minute, climbs under 10 km/h,
   a change from train or walking to bike within one recording) and kept 5 drives in the camper;
@@ -133,7 +138,10 @@ Low priority:
   host test `test/native_batterygauge/`). Two things are missing before the time really holds
   up: the runtime constant comes from two lab runs (display on, no sensors, room temperature), and
   there is no temperature compensation -- cold shortens the runtime and depresses the voltage at
-  the same time. The BME280 for that is already on the board. Tuning from real rides means
+  the same time. The BME280 for that is already on the board, but it mostly measures the
+  display's heat: in the closed case while charging a few kelvin above ambient, on a ride in the
+  airstream close to it. The offset has to be found per situation (speed serves as a measure of
+  the airflow). Tuning from real rides means
   checking `Config::fullRuntimeMin` against the logged remaining minutes.
 - Real sensor values passed on by TrailBridge (e.g. a heart-rate strap paired with the
   phone). The protocol tags are reserved; the bike computer pairs its sensors itself,

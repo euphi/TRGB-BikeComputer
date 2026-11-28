@@ -28,11 +28,16 @@ kommt. Hilfe ist willkommen, besonders an den markierten Stellen.
 
 Offen, zu beheben.
 
-- **Ein viertes BLE-Gerät verbindet sich nicht**: Mit Speed-Sensor, Pulsgurt und
-  TrailBridge blieb auf der Testfahrt der Trittfrequenz-Sensor außen vor. Vermutete
-  Ursache ist die Grenze des BLE-Stacks von drei Verbindungen
-  ([Fallstricke](PITFALLS.md)). Die Firmware wird jetzt mit fünf gebaut; das läuft auf dem
-  Gerät, vier Gegenstellen gleichzeitig sind aber noch nicht ausprobiert.
+- **Absturz beim Losfahren mit Heim-WLAN** (24.10.2026): WLAN noch verbunden und vier
+  BLE-Gegenstellen gleichzeitig im Aufbau -- danach kam nichts mehr auf die SD-Karte (letzte
+  `MEM`-Zeile: intern 12,5 KB frei, DMA 4,9 KB), etwa 12 Minuten später ein Panic. Vermutet:
+  DMA-Heap zu knapp, SD-Schreibfehler, später Speicher aus. Ohne WLAN lief die Fahrt stabil;
+  WLAN + vier Gegenstellen liefen am 22.11.2026 ohne Absturz, am tiefsten Punkt 4172 Byte
+  interner Heap frei. Vorschlag: die Zähler der Schreibfehler über einen Reset retten (RTC-RAM oder NVS), weil das
+  SD-Log genau in diesem Fall nichts mehr aufnimmt.
+- **Die Kategorie eines Anstiegs kann im rollenden Profil wieder fallen**: Sie wird aus dem
+  steilen Kern im aktuellen Fenster berechnet; ist der Fahrer am Kern vorbei, kann sie
+  sinken. Sie sollte je Anstieg (ID) festgehalten werden.
 - **Der Handy-Filter der Karte urteilt falsch** (`Tools/bikelog/tripmode.py`): Beim ersten Import
   verwarf er 16 Radfahrten oder Radteile (Abfahrten mit einer Minute über 55 km/h, Anstiege unter
   10 km/h, Wechsel von Zug oder zu Fuß aufs Rad innerhalb einer Aufzeichnung) und übernahm
@@ -139,7 +144,10 @@ Niedrige Priorität:
   Host-Test `test/native_batterygauge/`). Zwei Dinge fehlen, bevor die Zeit wirklich belastbar
   ist: die Laufzeitkonstante stammt aus zwei Laborläufen (Display an, keine Sensoren,
   Zimmertemperatur), und es gibt keine Temperaturkompensation -- Kälte verkürzt die Laufzeit
-  und drückt gleichzeitig die Spannung. Der BME280 liegt dafür schon auf der Platine.
+  und drückt gleichzeitig die Spannung. Der BME280 liegt dafür schon auf der Platine, misst
+  aber vor allem die Wärme des Displays: Im geschlossenen Gehäuse beim Laden einige Kelvin
+  über der Umgebung, auf der Fahrt im Fahrtwind nahe an ihr. Der Versatz muss je Lage
+  bestimmt werden (die Geschwindigkeit taugt als Maß für den Fahrtwind).
   Nachjustieren an echten Fahrten: `Config::fullRuntimeMin` gegen die mitgeschriebene Restzeit.
 - Echte Sensorwerte, die TrailBridge weiterreicht (z. B. ein Pulsgurt am Handy). Die
   Protokoll-Tags sind reserviert; der Fahrradcomputer koppelt seine Sensoren selbst,
