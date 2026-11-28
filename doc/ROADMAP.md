@@ -85,6 +85,12 @@ Not designed yet.
 - **Backup and restore** of odometer, statistics and settings over the web interface.
   They live only in the device's flash and are lost when it is erased.
 - **Touch lock** against ghost touches from rain drops.
+- **Map, the rest** ([done so far](LOGSERVICE.md#map-visited-tiles-and-heatmap)): a heat
+  overlay that suits the CARTO dark base map; the max cluster is the largest connected group of
+  cluster tiles, not a neighbour count, so on the zoom-tile grids 7-9 equal one-tile groups and
+  which one is marked dark is arbitrary (options offered 2026-11-22, not decided); "In BRouter
+  bearbeiten" on a route's page still uses the saved LAN `planner_url`, also through the SSH
+  tunnel ("In BRouter planen" on `/map` already switches to `brouter.localhost`).
 - **FIT export** in the log service, next to GPX.
 - **Evaluating the logs further** in the log service (builds on the session report and
   the training pages and the ride in words from the local LLM): training suggestions for

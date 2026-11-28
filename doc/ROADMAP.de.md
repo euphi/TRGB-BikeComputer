@@ -88,6 +88,13 @@ Noch nicht entworfen.
   die Web-Oberfläche. Sie liegen nur im Flash des Geräts und gehen verloren, wenn er
   gelöscht wird.
 - **Touch-Sperre** gegen Geistertipps durch Regentropfen.
+- **Karte, der Rest** ([bisher fertig](LOGSERVICE.md#karte-besuchte-kacheln-und-heatmap)): eine
+  Heatmap-Ebene, die zur dunklen CARTO-Grundkarte passt; der Max-Cluster ist die größte
+  zusammenhängende Gruppe von Cluster-Kacheln, keine Nachbarzählung, daher sind auf den
+  Zoom-Kachel-Rastern 7-9 Ein-Kachel-Gruppen gleich groß und welche dunkel markiert wird, ist
+  zufällig (Möglichkeiten am 22.11.2026 vorgeschlagen, nicht entschieden); „In BRouter
+  bearbeiten" auf der Seite einer Strecke nimmt auch über den SSH-Tunnel die gespeicherte
+  LAN-`planner_url` („In BRouter planen" auf `/map` wechselt schon zu `brouter.localhost`).
 - **FIT-Export** im Log-Dienst, neben GPX.
 - **Logs weiter auswerten** im Log-Dienst (baut auf Sitzungsbericht und Trainingsseiten
   und die Fahrt in Worten vom lokalen LLM auf): Trainingsvorschläge für die Zielrennen und
