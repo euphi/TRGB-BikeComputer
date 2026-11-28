@@ -18,6 +18,11 @@ compile_commands.json
 !/sdkconfig.defaults
 /managed_components/
 /.dummy/
+/CMakeLists.txt
+/dependencies.lock
+
+# FreeCAD backups (FreeCAD writes one per save)
+*.FCBak
 include/version.h
 
 /Tools/DL_Data/
