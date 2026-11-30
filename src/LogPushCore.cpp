@@ -240,19 +240,57 @@ bool Manifest::set(const char* path, uint32_t size, bool seen) {
 	return true;
 }
 
-bool Manifest::parseLine(const char* line) {
-	if (!line) return false;
+bool Manifest::splitLine(const char* line, char* path, size_t pathLen, uint32_t& size) {
+	if (!line || !path || pathLen == 0) return false;
 	const char* sp = strchr(line, ' ');
-	if (!sp || sp == line || static_cast<size_t>(sp - line) > REL_MAX) return false;
-	char path[REL_MAX + 1];
-	memcpy(path, line, sp - line);
-	path[sp - line] = 0;
+	if (!sp || sp == line || static_cast<size_t>(sp - line) > REL_MAX || static_cast<size_t>(sp - line) >= pathLen) return false;
 	if (!isdigit(static_cast<unsigned char>(sp[1]))) return false;
 	char* end = nullptr;
-	const unsigned long size = strtoul(sp + 1, &end, 10);
+	const unsigned long long v = strtoull(sp + 1, &end, 10);
 	while (*end == '\r' || *end == '\n') end++;
-	if (*end) return false;
-	return set(path, static_cast<uint32_t>(size));
+	if (*end || v > 0xFFFFFFFFull) return false;
+	memcpy(path, line, sp - line);
+	path[sp - line] = 0;
+	size = static_cast<uint32_t>(v);
+	return true;
+}
+
+bool Manifest::parseLine(const char* line) {
+	char path[REL_MAX + 1];
+	uint32_t size;
+	return splitLine(line, path, sizeof(path), size) && set(path, size);
+}
+
+bool Manifest::has(const char* path, uint32_t size) const {
+	const int i = find(path);
+	return i >= 0 && e[i].size == size;
+}
+
+void Manifest::clearSeen() {
+	for (size_t i = 0; i < n; i++) e[i].seen = 0;
+}
+
+bool havePath(const char* path, uint32_t size) {
+	if (!path || !*path || strlen(path) > REL_MAX) return false;
+	const char* slash = strchr(path, '/');
+	if (!slash) return pushable(path, size);
+	if (strchr(slash + 1, '/')) return false;
+	char day[REL_MAX + 1];
+	memcpy(day, path, slash - path);
+	day[slash - path] = 0;
+	return validDay(day) && pushable(slash + 1, size);
+}
+
+bool parseHold(const char* text, uint32_t& seconds) {
+	if (!text || !*text || strlen(text) > 4) return false;
+	uint32_t v = 0;
+	for (const char* p = text; *p; p++) {
+		if (!isdigit(static_cast<unsigned char>(*p))) return false;
+		v = v * 10 + static_cast<uint32_t>(*p - '0');
+	}
+	if (v > HOLD_MAX_S) return false;
+	seconds = v;
+	return true;
 }
 
 size_t Manifest::formatLine(const char* path, uint32_t size, char* out, size_t len) {

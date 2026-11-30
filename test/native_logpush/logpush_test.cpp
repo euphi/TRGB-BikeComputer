@@ -202,6 +202,45 @@ static void testManifest() {
 	CHECK(!m.at(m.find("A.bin")).seen, "set without seen");
 	CHECK(!m.needsCompaction(10), "few lines");
 	CHECK(m.needsCompaction(m.seenCount() + COMPACT_SLACK), "many dead lines");
+
+	CHECK(m.has("20261019/L_080000.bin", 6), "has");
+	CHECK(!m.has("20261019/L_080000.bin", 5), "has: other size");
+	CHECK(!m.has("20261020/L_080000.bin", 6), "has: unknown");
+	const size_t seenBefore = m.seenCount();
+	CHECK(seenBefore > 0, "something seen");
+	m.clearSeen();
+	CHECK(m.seenCount() == 0 && m.count() == 4, "clearSeen keeps entries: %u", (unsigned) m.count());
+}
+
+// POST /push/have: line syntax, which paths, the hold value.
+static void testHave() {
+	char path[REL_MAX + 1];
+	uint32_t size = 0;
+	CHECK(Manifest::splitLine("20261122/L_215727.bin 234432", path, sizeof(path), size) && !strcmp(path, "20261122/L_215727.bin") && size == 234432, "split");
+	CHECK(Manifest::splitLine("L0042.bin 7\r", path, sizeof(path), size) && size == 7, "split cr");
+	CHECK(Manifest::splitLine("x.bin 4294967295", path, sizeof(path), size) && size == 4294967295u, "split max");
+	CHECK(!Manifest::splitLine("x.bin 4294967296", path, sizeof(path), size), "split overflow");
+	CHECK(!Manifest::splitLine("x.bin -1", path, sizeof(path), size), "split negative");
+	CHECK(!Manifest::splitLine("x.bin 1 2", path, sizeof(path), size), "split trailing");
+	CHECK(!Manifest::splitLine("x.bin", path, sizeof(path), size), "split no size");
+	CHECK(!Manifest::splitLine("20261122/L_215727.bin 1", path, 8, size), "split path buffer too small");
+
+	CHECK(havePath("20261122/L_215727.bin", 1), "day/name");
+	CHECK(havePath("NO_TIME/D_000001.log", 1), "NO_TIME");
+	CHECK(havePath("L0042.bin", 1), "loose file");
+	CHECK(!havePath("CUR/L_1602.bin", 1), "not CUR");
+	CHECK(!havePath("../bcpush.txt", 1), "no ..");
+	CHECK(!havePath("a/b/L_1.bin", 1), "not deeper");
+	CHECK(!havePath("20261122/xL_1.bin", 1), "hidden");
+	CHECK(!havePath("20261122/L_1.bin", 0), "empty file");
+	CHECK(!havePath("/L_1.bin", 1), "empty day");
+	CHECK(!havePath("20261122/", 1), "no name");
+
+	uint32_t s = 99;
+	CHECK(parseHold("0", s) && s == 0, "hold 0");
+	CHECK(parseHold("600", s) && s == 600, "hold 600");
+	CHECK(parseHold("900", s) && s == 900, "hold max");
+	CHECK(!parseHold("901", s) && !parseHold("", s) && !parseHold("-1", s) && !parseHold("1e3", s) && !parseHold("00600", s), "bad holds");
 }
 
 int main() {
@@ -210,6 +249,7 @@ int main() {
 	testApplyConfig();
 	testNames();
 	testManifest();
+	testHave();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;

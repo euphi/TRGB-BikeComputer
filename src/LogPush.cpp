@@ -10,6 +10,7 @@
  *   POST /push/now       upload now
  *   POST /push/test      create/check the target folder (MKCOL), report the HTTP answer
  *   POST /push/mark      record every file on the card as uploaded, without uploading
+ *   POST /push/have      the log service reports files it has (body "<path> <size>" lines), ?hold=<s>
  */
 
 #include "LogPush.h"
@@ -192,6 +193,7 @@ struct Todo {
 
 void LogPush::setup() {
 	mtx = xSemaphoreCreateMutex();
+	manMtx = xSemaphoreCreateMutex();
 	load();
 	registerCli();
 	registerRoutes();
@@ -279,7 +281,19 @@ void LogPush::setState(const char* state, const char* error) {
 // When
 // ---------------------------------------------------------------------------
 
+bool LogPush::held() {
+	const uint32_t until = holdUntil.load();
+	return until && static_cast<int32_t>(until - millis()) > 0;
+}
+
 void LogPush::poll(bool online) {
+	// The run has ended and suspended itself: free its PSRAM stack from here (see LogPush.h).
+	// vTaskDeleteWithCaps() of another task suspends it and waits until it is off both cores.
+	if (exited.exchange(false)) {
+		if (task) vTaskDeleteWithCaps(task);
+		task = nullptr;
+		running = false;
+	}
 	const uint32_t now = millis();
 	if (!online) {
 		onlineSince = 0;
@@ -304,6 +318,7 @@ void LogPush::poll(bool online) {
 	if (!enabled || now - onlineSince < SETTLE_MS) return;
 	if (nextDue && static_cast<int32_t>(now - nextDue) < 0) return;
 	if (LogSessions::busy()) return;			// the last session is still moving out of CUR/
+	if (held()) return;							// the log service is pulling (POST /push/have?hold=)
 	start(Mode::PUSH, false);
 }
 
@@ -333,8 +348,9 @@ bool LogPush::start(Mode m, bool manual) {
 	TaskArg* arg = new (std::nothrow) TaskArg{this, m, manual};
 	// Stack in PSRAM (TCB internal): a run never writes to flash -- the settings go to NVS from the
 	// web handler and the CLI, not from here -- which a task with a PSRAM stack must not do.
-	if (!arg || xTaskCreateWithCaps(taskMain, "LogPush", TASK_STACK, arg, 1, nullptr, MALLOC_CAP_SPIRAM) != pdPASS) {
+	if (!arg || xTaskCreateWithCaps(taskMain, "LogPush", TASK_STACK, arg, 1, &task, MALLOC_CAP_SPIRAM) != pdPASS) {
 		delete arg;
+		task = nullptr;
 		running = false;
 		nextDue = millis() + MEMORY_RETRY_MS;
 		setState("failed", "could not start the task");
@@ -348,8 +364,11 @@ void LogPush::taskMain(void* p) {
 	delete static_cast<TaskArg*>(p);
 	a.self->run(a.mode, a.manual);
 	bclog.logf(BCLogger::Log_Debug, TAG, "Log push task: %u byte stack left", (unsigned) uxTaskGetStackHighWaterMark(nullptr));
-	a.self->running = false;
-	vTaskDeleteWithCaps(nullptr);		// frees the PSRAM stack (via a short clean-up task)
+	// Not vTaskDeleteWithCaps(nullptr): deleting itself needs IDF's clean-up task with a 1 KB stack,
+	// which overflowed (core dump 2026-12-01). poll() deletes this task from outside; `running`
+	// stays true until then, so no second run can start in between.
+	a.self->exited = true;
+	vTaskSuspend(nullptr);
 }
 
 // ---------------------------------------------------------------------------
@@ -467,7 +486,81 @@ bool targetUrl(const Blob& c, bool drop, const char* dropBase, const char* host,
 	return dropName(host, day, name, flat, sizeof(flat)) && joinUrl(dropBase, flat, out, len);
 }
 
+// Takes manMtx; false after `waitMs` (the run walks the card while holding it).
+struct ManLock {
+	SemaphoreHandle_t m;
+	bool ok;
+	ManLock(SemaphoreHandle_t mutex, TickType_t wait): m(mutex), ok(mutex && xSemaphoreTake(mutex, wait) == pdTRUE) {}
+	~ManLock() {if (ok) xSemaphoreGive(m);}
+};
+
 }	// namespace
+
+bool LogPush::ensureManifest() {
+	if (manLoaded) return true;
+	Entry* mem = static_cast<Entry*>(heap_caps_calloc(MANIFEST_CAP, sizeof(Entry), MALLOC_CAP_SPIRAM));
+	if (!mem) return false;
+	man.attach(mem, MANIFEST_CAP);
+	manLines = loadManifest(man);
+	manLoaded = true;
+	return true;
+}
+
+LogPush::HaveResult LogPush::have(char* body, size_t len, int32_t holdS) {
+	HaveResult r{200, 0, 0, 0};
+	// First pass: syntax and limits, before anything is recorded.
+	size_t lines = 0;
+	for (size_t i = 0; i < len; i++) {
+		if (body[i] == '\0') return {400, 0, 0, 0};
+		if (body[i] == '\n') body[i] = '\0';
+	}
+	for (size_t i = 0; i < len;) {
+		const char* line = body + i;
+		const size_t n = strlen(line);
+		i += n + 1;
+		if (n == 0 || (n == 1 && line[0] == '\r')) continue;
+		char path[REL_MAX + 1];
+		uint32_t size;
+		if (!Manifest::splitLine(line, path, sizeof(path), size)) return {400, 0, 0, 0};
+		if (++lines > HAVE_MAX_LINES) return {413, 0, 0, 0};
+	}
+	if (lines) {
+		ManLock lock(manMtx, pdMS_TO_TICKS(2000));
+		if (!lock.ok || !ensureManifest()) return {503, 0, 0, 0};
+		for (size_t i = 0; i < len;) {
+			const char* line = body + i;
+			i += strlen(line) + 1;
+			char path[REL_MAX + 1];
+			uint32_t size;
+			if (!Manifest::splitLine(line, path, sizeof(path), size)) continue;	// blank lines
+			if (man.has(path, size)) {
+				r.known++;
+				continue;
+			}
+			bool onCard = false;
+			if (havePath(path, size)) {
+				File f = SD_MMC.open(BCLogger::LOGDIR + "/" + path, FILE_READ);
+				onCard = f && !f.isDirectory() && static_cast<uint32_t>(f.size()) == size;
+				if (f) f.close();
+			}
+			if (!onCard || !man.set(path, size, true)) {
+				r.ignored++;
+				continue;
+			}
+			if (!appendManifest(path, size)) return {503, r.marked, r.known, r.ignored};
+			manLines++;
+			r.marked++;
+		}
+		Lock l(mtx);
+		st.manifestEntries = man.count();
+	}
+	if (holdS >= 0) {
+		const uint32_t until = millis() + static_cast<uint32_t>(holdS) * 1000;
+		holdUntil = holdS ? (until ? until : 1) : 0;
+	}
+	if (r.marked) bclog.logf(BCLogger::Log_Info, TAG, "Log push: the log service has %u more file(s)", (unsigned) r.marked);
+	return r;
+}
 
 void LogPush::run(Mode m, bool manual) {
 	Blob c;
@@ -524,17 +617,20 @@ void LogPush::run(Mode m, bool manual) {
 	}
 
 	setState("listing");
-	Entry* mem = static_cast<Entry*>(heap_caps_calloc(MANIFEST_CAP, sizeof(Entry), MALLOC_CAP_SPIRAM));
 	Todo* todo = m == Mode::PUSH ? static_cast<Todo*>(heap_caps_calloc(TODO_CAP, sizeof(Todo), MALLOC_CAP_SPIRAM)) : nullptr;
-	if (!mem || (m == Mode::PUSH && !todo)) {
-		free(mem);
+	if (m == Mode::PUSH && !todo) {
+		setState("failed", "out of memory (PSRAM)");
+		return;
+	}
+	// Held for the walk (a second or two); POST /push/have waits for it or answers 503.
+	xSemaphoreTake(manMtx, portMAX_DELAY);
+	if (!ensureManifest()) {
+		xSemaphoreGive(manMtx);
 		free(todo);
 		setState("failed", "out of memory (PSRAM)");
 		return;
 	}
-	Manifest man;
-	man.attach(mem, MANIFEST_CAP);
-	const size_t lines = loadManifest(man);
+	man.clearSeen();
 
 	size_t nTodo = 0, skippedTodo = 0;
 	uint32_t bytesTodo = 0;
@@ -554,7 +650,7 @@ void LogPush::run(Mode m, bool manual) {
 		}
 	});
 	if (!walked) {
-		free(mem);
+		xSemaphoreGive(manMtx);
 		free(todo);
 		setState("failed", "SD card not readable");
 		return;
@@ -563,15 +659,18 @@ void LogPush::run(Mode m, bool manual) {
 
 	if (m == Mode::MARK) {
 		const bool ok = rewriteManifest(man);
+		if (ok) manLines = man.seenCount();
+		const size_t seen = man.seenCount();
 		{
 			Lock lock(mtx);
-			st.manifestEntries = man.seenCount();
+			st.manifestEntries = seen;
 		}
+		xSemaphoreGive(manMtx);
 		setState(ok ? "ok" : "failed", ok ? "" : "manifest not writable");
-		bclog.logf(BCLogger::Log_Info, TAG, "Log push: %u file(s) on the card marked as uploaded", (unsigned) man.seenCount());
-		free(mem);
+		bclog.logf(BCLogger::Log_Info, TAG, "Log push: %u file(s) on the card marked as uploaded", (unsigned) seen);
 		return;
 	}
+	xSemaphoreGive(manMtx);
 
 	{
 		Lock lock(mtx);
@@ -584,13 +683,26 @@ void LogPush::run(Mode m, bool manual) {
 	}
 
 	char err[96] = "";
-	uint32_t done = 0;
+	uint32_t done = 0, reported = 0;
 	if (nTodo) {
 		setTlsPsram(true);
 		Dav dav(c.url, user, c.secret, nickname);
 		setState("uploading");
 		for (size_t i = 0; i < nTodo; i++) {
 			const Todo& t = todo[i];
+			// The log service is pulling (POST /push/have?hold=): no new file until it is done.
+			if (held()) {
+				setState("held");
+				while (held() && WiFi.status() == WL_CONNECTED) vTaskDelay(pdMS_TO_TICKS(1000));
+				setState("uploading");
+			}
+			{
+				ManLock lock(manMtx, portMAX_DELAY);
+				if (man.has(t.rel, t.size)) {		// reported by the service since the walk
+					reported++;
+					continue;
+				}
+			}
 			if (WiFi.status() != WL_CONNECTED) {strlcpy(err, "WiFi lost", sizeof(err)); break;}
 			if (freeInternal() < ABORT_FREE_INTERNAL) {strlcpy(err, "internal memory low", sizeof(err)); break;}
 			{
@@ -633,8 +745,12 @@ void LogPush::run(Mode m, bool manual) {
 				snprintf(err, sizeof(err), "%s: %s", t.rel, what);
 				break;
 			}
-			man.set(t.rel, size, true);
-			if (!appendManifest(t.rel, size)) {strlcpy(err, "manifest not writable", sizeof(err)); break;}
+			{
+				ManLock lock(manMtx, portMAX_DELAY);
+				man.set(t.rel, size, true);
+				if (!appendManifest(t.rel, size)) {strlcpy(err, "manifest not writable", sizeof(err)); break;}
+				manLines++;
+			}
 			done++;
 			Lock lock(mtx);
 			st.filesDone = done;
@@ -643,16 +759,20 @@ void LogPush::run(Mode m, bool manual) {
 		setTlsPsram(false);
 	}
 
-	if (!err[0] && man.needsCompaction(lines + done) && !rewriteManifest(man)) {
-		bclog.log(BCLogger::Log_Warn, TAG, "Log push: manifest could not be compacted");
-	}
 	{
-		Lock lock(mtx);
+		ManLock lock(manMtx, portMAX_DELAY);
+		// Under manMtx: a line POST /push/have appends meanwhile is in `man` as well, so the
+		// rewrite keeps it.
+		if (!err[0] && man.needsCompaction(manLines)) {
+			if (rewriteManifest(man)) manLines = man.seenCount();
+			else bclog.log(BCLogger::Log_Warn, TAG, "Log push: manifest could not be compacted");
+		}
+		Lock l(mtx);
 		st.manifestEntries = man.count();
 		st.current[0] = 0;
 	}
-	free(mem);
 	free(todo);
+	if (reported) bclog.logf(BCLogger::Log_Info, TAG, "Log push: %u file(s) skipped, the log service has them", (unsigned) reported);
 
 	if (err[0]) {
 		setState("failed", err);
@@ -844,6 +964,54 @@ void LogPush::registerRoutes() {
 			else req->send(409, "text/plain", "Busy, or no target set");
 		});
 	}
+
+	// For the log service's pull (doc/LOGSERVICE.md): body text/plain, lines "<path> <size>", at most
+	// HAVE_MAX_LINES lines and HAVE_MAX_BODY bytes; ?hold=<s> (0..HOLD_MAX_S). Not /push/mark/...:
+	// that prefix route marks everything, and older firmware would take a /push/mark/x for it.
+	// 200 {"marked","known","ignored","hold"}, 400 malformed, 413 too big, 503 busy -- try again.
+	server.on("/push/have", HTTP_POST,
+		[this](AsyncWebServerRequest* request) {
+			if (request->contentLength() > HAVE_MAX_BODY) {
+				request->send(413, "text/plain", "at most 4096 bytes");
+				return;
+			}
+			int32_t holdS = -1;
+			if (request->hasParam("hold")) {
+				uint32_t s;
+				if (!parseHold(request->getParam("hold")->value().c_str(), s)) {
+					request->send(400, "text/plain", "hold: seconds 0..900");
+					return;
+				}
+				holdS = static_cast<int32_t>(s);
+			}
+			char* body = static_cast<char*>(request->_tempObject);
+			const size_t len = body ? strlen(body) : 0;
+			if (request->contentLength() && len != request->contentLength()) {
+				request->send(400, "text/plain", "body incomplete or contains NUL");
+				return;
+			}
+			const HaveResult r = have(body, len, holdS);
+			if (r.http != 200) {
+				request->send(r.http, "text/plain", r.http == 413 ? "at most 100 lines" : r.http == 503 ? "busy, try again" : "malformed line");
+				return;
+			}
+			const uint32_t until = holdUntil.load();
+			const int32_t left = until ? static_cast<int32_t>(until - millis()) : 0;
+			char json[96];
+			snprintf(json, sizeof(json), "{\"marked\":%u,\"known\":%u,\"ignored\":%u,\"hold\":%ld}",
+			         (unsigned) r.marked, (unsigned) r.known, (unsigned) r.ignored, (long) (left > 0 ? (left + 999) / 1000 : 0));
+			request->send(200, "application/json", json);
+		},
+		nullptr,
+		[](AsyncWebServerRequest* request, uint8_t* data, size_t len, size_t index, size_t total) {
+			if (total > HAVE_MAX_BODY) return;		// answered with 413 above
+			if (index == 0 && !request->_tempObject) {
+				// Freed by the request (free()); PSRAM, the internal heap is the scarce one.
+				request->_tempObject = heap_caps_calloc(1, total + 1, MALLOC_CAP_SPIRAM);
+			}
+			char* buf = static_cast<char*>(request->_tempObject);
+			if (buf && index + len <= total) memcpy(buf + index, data, len);
+		});
 
 	// Registered last: the prefix route "/push" also matches "/push/..." (WifiRoutes.cpp).
 	server.on("/push", HTTP_GET, [](AsyncWebServerRequest* request) {

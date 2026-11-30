@@ -113,12 +113,17 @@ public:
 	// One line of the manifest file ("<path> <size>", trailing CR/LF allowed). Later lines win.
 	// false for a malformed line (ignored) or when full.
 	bool parseLine(const char* line);
+	// Splits "<path> <size>" (trailing CR/LF allowed) without storing it. false if malformed.
+	static bool splitLine(const char* line, char* path, size_t pathLen, uint32_t& size);
 	// "<path> <size>\n"; returns the length, 0 if it does not fit.
 	static size_t formatLine(const char* path, uint32_t size, char* out, size_t len);
 
 	bool set(const char* path, uint32_t size, bool seen = false);	// insert or update; false when full
 	// Not uploaded yet, or with a different size. Marks the entry as seen.
 	bool needsPush(const char* path, uint32_t size);
+	// Recorded with exactly this size (uploaded, or reported by the log service). Changes nothing.
+	bool has(const char* path, uint32_t size) const;
+	void clearSeen();									// before a walk over the card
 	int find(const char* path) const;					// index or -1
 	// Worth rewriting the file: it has this many lines, but only count()/seen ones are needed.
 	bool needsCompaction(size_t fileLines) const;
@@ -133,5 +138,17 @@ private:
 
 // Rewrite the manifest when it has at least this many lines too many.
 constexpr size_t COMPACT_SLACK = 64;
+
+// POST /push/have: the log service reports files it already has (pulled, or pushed earlier), so the
+// push does not send them again. Body: lines "<path> <size>" as in the manifest, path as in
+// /log/<path>. The device records a line only if the file on its card has exactly that size.
+constexpr size_t HAVE_MAX_LINES = 100;
+constexpr size_t HAVE_MAX_BODY = 4096;
+constexpr uint32_t HOLD_MAX_S = 900;
+// A path the service may report: "<day>/<name>" (validDay(), pushable() name) or a bare "<name>"
+// directly in /BIKECOMP. Not CUR/, no "..", nothing deeper.
+bool havePath(const char* path, uint32_t size);
+// "hold" query value: decimal seconds 0..HOLD_MAX_S, nothing else. false = 400.
+bool parseHold(const char* text, uint32_t& seconds);
 
 }	// namespace PushCore
