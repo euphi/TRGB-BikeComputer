@@ -272,6 +272,12 @@ void WifiWebserver::setup() {
 	LittleFS.begin();		// WifiWebserver is also responsible for enabling LittleFS, because it is only used for Website storage (Logging is on SDCARD, which is maintained in BClogger).
 	cfgMutex = xSemaphoreCreateMutex();
 	loadConfig();
+	// The driver keeps its station/AP config in RAM only. By default every WiFi.begin() with a
+	// different network than the last one writes it to NVS; while a network refuses us (e.g. an
+	// AP at its client limit) the autoconnect alternates between candidates, and the NVS page
+	// erases that follow let the display jump (doc/PITFALLS.md). The network list is ours anyway
+	// (WifiCfg). Only takes effect before the radio is first switched on, i.e. before WiFi.mode().
+	WiFi.persistent(false);
 
 	configTzTime("CET-1CEST,M3.5.0,M10.5.0/3", ntpServer);
 	registerCli();
