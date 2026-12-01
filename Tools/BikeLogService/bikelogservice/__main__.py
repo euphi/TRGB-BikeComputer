@@ -18,7 +18,7 @@ from pathlib import Path
 
 from . import analysis, exporter, nextcloud, sdlayout
 from .config import Settings
-from .puller import Http, sync
+from .puller import Have, Http, sync
 from .storage import Storage
 
 
@@ -31,9 +31,12 @@ def _serve(args) -> int:
 
 
 def _pull(args) -> int:
-    store = Storage(Settings.from_env())
+    settings = Settings.from_env()
+    store = Storage(settings)
     base = args.host if args.host.startswith("http") else "http://" + args.host
-    result = sync(store, args.device, base.rstrip("/"), Http())
+    base, http = base.rstrip("/"), Http()
+    result = sync(store, args.device, base, http,
+                  have=Have(http, base) if settings.pull_mark else None)
     print(result.summary())
     for err in result.errors:
         print("  " + err, file=sys.stderr)

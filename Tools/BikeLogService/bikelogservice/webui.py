@@ -423,7 +423,8 @@ def _pull_line(pull: dict | None) -> str:
     parts = []
     for t in pull["targets"]:
         state = "holt ab" if t["syncing"] else ("online" if t["online"] else "offline")
-        text = f'{escape(t["device"])} ({escape(t["host"])}.local): {state}'
+        host = t["host"] if "." in t["host"] else t["host"] + ".local"
+        text = f'{escape(t["device"])} ({escape(host)}): {state}'
         if t["last_sync_ok"]:
             text += f', zuletzt {escape(t["last_sync_ok"].replace("T", " ")[:16])} UTC'
             res = t.get("last_result") or {}

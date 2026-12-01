@@ -16,6 +16,8 @@ copies are taken oldest first, so the newest version ends up stored. Every ``inb
 module lists the inbox, files each file through the same Storage.put_file() as the pull, and
 deletes it from the Nextcloud once it is stored. So a pushed file and a pulled one end up
 identical (same bytes = "unchanged"), and the inbox only ever holds what has not arrived yet.
+A pull also collects the inbox before it fetches anything, so that what waits there is not
+transferred a second time (puller.py).
 
 Like the pull, it does not bring back a session deleted (or archived) here: such files are
 dropped from the inbox unread. ``<host>`` is the device's network name; BIKELOG_PULL_TARGETS
@@ -34,6 +36,7 @@ from __future__ import annotations
 
 import datetime
 import email.utils
+import functools
 import logging
 import re
 import threading
@@ -60,6 +63,8 @@ _PROBE = re.compile(r"^[A-Za-z0-9_-]{1,32}~push-test(?: \(\d+\))?\.txt$")
 #: the bike computer may be uploading into it right now.
 FOLDER_IDLE_S = 3600
 CHUNK = 256 * 1024
+#: Seconds the Nextcloud may stay silent; a pull may be waiting for this pass.
+TIMEOUT_S = 60
 
 
 @dataclass(frozen=True)
@@ -162,7 +167,7 @@ def device_for(settings, host: str) -> str | None:
     name itself (if it is a valid device name)."""
     for spec in settings.pull_targets:
         target = Target.parse(spec)
-        if target.host.lower() == host.lower():
+        if target.name.lower() == host.lower():
             return target.device
     return host if _DEVICE.match(host) else None
 
@@ -303,8 +308,9 @@ def _delete(inbox: Inbox, parts, result: InboxResult) -> None:
 _lock = threading.Lock()
 
 
-def run_once(store, http=None) -> InboxResult | None:
-    """Collect once, then export/sync/analyse like after a pull. None if the inbox is off."""
+def run_once(store, http=None, process: bool = True) -> InboxResult | None:
+    """Collect once, then export/sync/analyse like after a pull (unless ``process`` is False:
+    the caller does that itself). None if the inbox is off."""
     settings = store.settings
     if not settings.inbox_enabled:
         return None
@@ -314,12 +320,13 @@ def run_once(store, http=None) -> InboxResult | None:
 
             with requests.Session() as session:
                 session.auth = (settings.nextcloud_user, settings.nextcloud_password)
+                session.request = functools.partial(session.request, timeout=TIMEOUT_S)
                 result = collect(store, Inbox(settings, session))
         else:
             result = collect(store, Inbox(settings, http))
     if result.files:
         log.info("inbox %s: %s", settings.nextcloud_inbox, result.summary())
-    if result.stored:
+    if result.stored and process:
         exporter.export_pending(store)
         nextcloud.sync_pending(store)
         analysis.refresh(store)

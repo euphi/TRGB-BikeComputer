@@ -405,6 +405,15 @@ class Storage:
         return {SdFile(r["day"], r["name"]).path: (None if r["deleted_at"] else r["size"])
                 for r in rows}
 
+    def held_sizes(self, device: str) -> dict[str, int]:
+        """{"20260920/L_143012.bin": size} of every file stored for a device, those of deleted
+        sessions included: what the device need not upload any more (puller.Have)."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT s.day, f.name, f.size FROM files f "
+                "JOIN sessions s ON s.id = f.session_id WHERE s.device = ?", (device,)).fetchall()
+        return {SdFile(r["day"], r["name"]).path: r["size"] for r in rows}
+
     def is_deleted(self, device: str, sdfile: SdFile) -> bool:
         """The file's session was deleted (or archived) here: tombstoned."""
         session = self.find(device, sdfile.day, sdfile.stem)

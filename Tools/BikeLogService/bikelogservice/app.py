@@ -33,7 +33,7 @@ from bikelog.record import ReadStats
 from . import analysis, archive, exporter, importer, inbox, llm, maptracks, routes, tours, komoot, nextcloud, sdlayout, timefilter, webui
 from .auth import AuthDep, Principal
 from .config import Settings
-from .puller import DeviceUnavailable, Puller
+from .puller import DeviceUnavailable, Puller, Target
 from .storage import Session, Storage
 
 API = "/api/v1"
@@ -414,7 +414,7 @@ def create_app(settings: Settings | None = None, puller: Puller | None = None) -
                          daemon=True).start()
 
     def _devices(store: Storage) -> list[str]:
-        known = set(store.devices()) | {t.partition("=")[0].strip() for t in settings.pull_targets}
+        known = set(store.devices()) | {Target.parse(t).device for t in settings.pull_targets}
         return sorted(known - {importer.IMPORT_DEVICE})
 
     @app.get("/bikes", response_class=HTMLResponse, include_in_schema=False)

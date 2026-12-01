@@ -50,6 +50,13 @@ gibt es zusätzlich den [Push](#hochladen-vom-fahrradcomputer-push).
   mDNS-Adressanfrage -- ist der BC weg, kostet das nichts, taucht er (wieder)
   auf, wird abgeholt. Zusätzlich spätestens alle 10 min, solange er online ist (der BC
   beendet eine Sitzung, wenn die Fahrt-Session beendet wird, s. u.).
+- **Anderes Netz** (VLAN, geroutetes Netz): mDNS kommt dort nicht hinüber. Dann bekommt das Ziel
+  einen DNS-Namen oder eine IPv4-Adresse (`trgb=TRGB-BC.example.internal`). Es gilt als da, wenn
+  sein Webserver eine Verbindung annimmt; geprüft wird alle 30 s (oder
+  `BIKELOG_PULL_INTERVAL_S`, falls kürzer). Der erste Teil des Namens soll der Netzwerkname des
+  BC sein: Daran erkennt der [Push-Eingang](#hochladen-vom-fahrradcomputer-push) das Gerät. Mit
+  einer Adresse oder einem anderen Namen lägen gepushte und abgeholte Sitzungen unter zwei
+  Geräten.
 - **Nachfassen**: Direkt nach dem Boot verschiebt `LogSessions` die beendete
   Sitzung erst im Hintergrund aus `CUR/`. Liegt dort beim Abruf mehr als die
   laufende Sitzung (oder schlägt der Abruf fehl), wird nach 60 s erneut
@@ -80,7 +87,8 @@ den Pull, ersetzt ihn nicht -- beide können für dasselbe Gerät laufen:
 
 - Die Dateien bleiben unverändert auf der SD-Karte, der Pull findet sie weiterhin.
 - Der Dienst legt eine hochgeladene Datei über dasselbe `put_file()` ab wie eine abgeholte:
-  dieselben Bytes noch einmal sind `unchanged`, nichts liegt doppelt.
+  dieselben Bytes noch einmal sind `unchanged`, nichts liegt doppelt. Pull und Push vermeiden
+  außerdem, [eine Datei zweimal zu übertragen](#push-und-pull-zusammen).
 - Eine im Dienst gelöschte oder archivierte Sitzung kommt durch einen Push nicht zurück (der
   Eingang verwirft ihre Dateien; ein direkter Upload trägt den Header `X-BikeLog-Auto: 1`, siehe
   API).
@@ -137,11 +145,13 @@ den neuen einrichten (bis dahin lädt nichts hoch, das ist der Zweck). `/bcpush.
 behalten, sonst wird alles neu hochgeladen. Wer im WLAN des Fahrradcomputers ist, kann `/push`
 weiterhin öffnen und das Ziel ersetzen; die Seiten haben keine Anmeldung.
 
-Wann: 20 s nach jedem WLAN-Connect, danach alle 10 min, solange er online ist (eine mit langem
-Druck beendete Fahrt erscheint ohne Reconnect), nach einem Fehler nach 5 min. Nur fertige
-Sitzungen, nie `CUR/`. Was hochgeladen ist, steht in `/bcpush.txt` auf der SD-Karte
-(`<pfad> <größe>`); eine Datei geht nur dann noch einmal hoch, wenn sich ihre Größe ändert (neues
-Format der Kurzstatistik). Die Datei löschen lädt alles neu hoch. HTTPS wird gegen die gängigen
+Wann: 60 s nach jedem WLAN-Connect (damit sich ein erreichbarer Log-Dienst zuerst melden kann),
+danach alle 10 min, solange er online ist (eine mit langem Druck beendete Fahrt erscheint ohne
+Reconnect), nach einem Fehler nach 5 min; nicht, solange ein Pull ihn
+[anhält](#push-und-pull-zusammen). Nur fertige Sitzungen, nie `CUR/`. Was der Dienst hat, steht in
+`/bcpush.txt` auf der SD-Karte (`<pfad> <größe>`, hochgeladene und vom Pull gemeldete Dateien);
+eine Datei geht nur dann noch einmal hoch, wenn sich ihre Größe ändert (neues Format der
+Kurzstatistik). Die Datei löschen lädt alles neu hoch. HTTPS wird gegen die gängigen
 Stamm-Zertifizierungsstellen geprüft (Let's Encrypt und die großen CAs: ESP-IDFs eigenes
 Bundle der gängigen CAs, `CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN`, erneuert sich mit jedem
 IDF-Update); ein selbst signiertes Zertifikat geht nicht. Serielle Konsole:
@@ -162,7 +172,8 @@ BIKELOG_NEXTCLOUD_INBOX=Push-Inbox
 `BIKELOG_NEXTCLOUD_INBOX` ist der Ordner hinter dem Upload-Link (bzw. über den Geräteordnern),
 vom Nextcloud-Konto des Dienstes aus gesehen. Er schaut alle `BIKELOG_INBOX_INTERVAL_S` (5 min) in den Eingang, legt jede Datei ab und löscht
 sie dort; ein geleerter Tagesordner verschwindet, sobald eine Stunde nichts mehr hineingeschrieben
-wurde. Der Ordner unter dem Eingang ist der Netzwerkname des Fahrradcomputers;
+wurde. Der Ordner unter dem Eingang ist der Netzwerkname des Fahrradcomputers (bei einem Ziel mit
+DNS-Namen dessen erster Teil);
 `BIKELOG_PULL_TARGETS` ordnet ihn dem Gerätenamen zu (`pendler=TRGB-FL` legt
 `Push-Inbox/TRGB-FL/...` unter `pendler` ab, dieselben Sitzungen wie der Pull von
 `TRGB-FL.local`), ein Name ohne Ziel wird so übernommen. Von Hand: `POST /api/v1/inbox` oder
@@ -199,6 +210,42 @@ Testdatei innerhalb von 5 min aus dem Ordner verschwindet.
 Ohne Nextcloud kann der Fahrradcomputer auch direkt zum Dienst hochladen, wenn er ihn erreicht
 (VPN, Portfreigabe): Folder URL `http://<server>:8080/api/v1/devices/<gerät>/files`, User leer,
 als Passwort ein Token aus `BIKELOG_TOKENS`, falls Auth an ist.
+
+### Push und Pull zusammen
+
+Kommt ein Fahrradcomputer nach Hause, stehen ihm beide Wege offen. Welche Datei welchen nimmt,
+regelt der Dienst ([`puller.py`](https://github.com/euphi/TRGB-BikeComputer/blob/main/Tools/BikeLogService/bikelogservice/puller.py)):
+
+1. Sobald er das Gerät erreicht, **bittet der Pull den Push zu warten**.
+2. Er liest die Liste. Fehlt etwas, **leert er zuerst den Push-Eingang**, damit eine Datei, die in
+   der Cloud wartet, nicht auch noch vom Gerät geholt wird.
+3. Er **meldet dem Gerät, was der Dienst hat** (auch Dateien hier gelöschter oder archivierter
+   Sitzungen): Die lädt der Push nicht hoch. Geholte Dateien werden jede Minute und am Ende
+   gemeldet, dann darf der Push weitermachen und nimmt, was der Pull nicht bekommen hat.
+
+Die andere Richtung braucht nichts: Was der BC hochgeladen hat, liegt nach dem Lauf des Eingangs
+im Dienst, und der Pull überspringt es.
+
+```
+POST /push/have[?hold=<sekunden>]         Content-Type: text/plain
+20261018/L_143012.bin 234432              eine Zeile je Datei wie in /bcpush.txt, Pfad wie in /log/<pfad>
+20261018/I_143012.txt 212
+
+200 {"marked": 1, "known": 1, "ignored": 0, "hold": 600}
+```
+
+- Höchstens 100 Zeilen und 4096 Bytes je Anfrage, ein leerer Body ist erlaubt (nur `hold`).
+- Eine Zeile zählt nur, wenn die Datei auf der Karte genau diese Größe hat: Was sich geändert hat,
+  seit der Dienst es bekam, wird weiterhin hochgeladen. Alles andere ist `ignored`.
+- `hold` 0..900 s: Es startet kein neuer Upload-Lauf, und ein laufender beginnt keine neue Datei;
+  `hold=0` hebt das auf, sonst endet es von selbst.
+- Gemerkt wird auch bei abgeschaltetem Push.
+- `400` fehlerhafte Anfrage (nichts wird übernommen), `413` zu groß, `503` beschäftigt: noch
+  einmal versuchen. Firmware ohne den Endpunkt antwortet `404` und wird wie bisher abgeholt.
+
+Das Melden ist ab Werk an (`BIKELOG_PULL_MARK`). Für eine zweite Instanz des Dienstes, etwa zum
+Testen, die nicht das Ziel des Push ist, gehört es abgeschaltet: Sonst lädt der BC nie hoch, was
+nur diese Instanz geholt hat.
 
 ## GPX-Export
 
@@ -769,9 +816,10 @@ Umgebungsvariablen (im Dienst: `~/bikelog/bikelog.env`):
 | `BIKELOG_DATA_DIR` | `$STATE_DIRECTORY` bzw. `~/.local/state/bikelog` | Sitzungen + SQLite-Index |
 | `BIKELOG_PORT` | -- | nur in der Unit: Port für `serve` |
 | `BIKELOG_PULL` | `0` | Abholen an/aus |
-| `BIKELOG_PULL_TARGETS` | `trgb=TRGB-BC` | `gerät=mdns-name`, kommagetrennt |
-| `BIKELOG_PULL_INTERVAL_S` | `120` | Polling-Intervall |
+| `BIKELOG_PULL_TARGETS` | `trgb=TRGB-BC` | `gerät=host`, kommagetrennt: mDNS-Name, oder DNS-Name / IPv4-Adresse in einem [anderen Netz](#abholen-pull) |
+| `BIKELOG_PULL_INTERVAL_S` | `120` | Polling-Intervall (DNS-Name oder Adresse: höchstens 30 s) |
 | `BIKELOG_PULL_MDNS` | `1` | auf mDNS-Ankündigungen hören |
+| `BIKELOG_PULL_MARK` | `1` | dem BC melden, was vorhanden ist, und seinen Push warten lassen ([Push und Pull](#push-und-pull-zusammen)) |
 | `BIKELOG_EXPORT_GPX` | `1` | GPX-Export an/aus |
 | `BIKELOG_EXPORT_DIR` | `<data>/export/gpx` | Zielverzeichnis (muss in der Unit beschreibbar sein: `ReadWritePaths=`) |
 | `BIKELOG_PUBLIC_URL` | -- | z. B. `http://server:8080`, für den Link im GPX |

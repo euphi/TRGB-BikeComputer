@@ -48,6 +48,12 @@ reach of the home WiFi there is the [push](#uploading-from-the-bike-computer-pus
   (120 s) -- if the bike computer is gone this costs nothing, if it (re)appears the fetch
   runs. Additionally every 10 min at the latest while it is online (the bike computer finishes a
   session when the ride session is ended, see below).
+- **Another network** (a VLAN, a routed network): no mDNS gets across. Give the target a DNS name
+  or an IPv4 address instead (`trgb=TRGB-BC.example.internal`). It counts as present when its web
+  server accepts a connection, checked every 30 s (or `BIKELOG_PULL_INTERVAL_S` if that is
+  shorter). Use a name whose first label is the bike computer's network name: the
+  [push inbox](#uploading-from-the-bike-computer-push) recognises the device by it, with an address
+  or another name pushed and pulled sessions would be filed under two devices.
 - **Follow-up**: right after boot `LogSessions` only moves the finished session out of
   `CUR/` in the background. If there is more than the running session there at the time
   of the fetch (or the fetch fails), it is fetched again after 60 s, at most 10 times in
@@ -78,7 +84,8 @@ is an addition, not a replacement -- both can run for the same device:
 
 - The files stay on the SD card unchanged, the pull still finds them.
 - The service files a pushed file through the same `put_file()` as a pulled one: the same
-  bytes again are `unchanged`, nothing is stored twice.
+  bytes again are `unchanged`, nothing is stored twice. Pull and push also avoid
+  [transferring a file twice](#push-and-pull-together).
 - A session deleted or archived in the service is not brought back by a push (the inbox drops
   its files; a direct upload carries the header `X-BikeLog-Auto: 1`, see the API).
 
@@ -132,11 +139,12 @@ the new one (until then nothing can upload, which is the point). Keep `/bcpush.t
 everything is uploaded again.
 Anyone in the bike computer's WiFi can still open `/push` and replace the target; the pages have no login.
 
-When: 20 s after every WiFi connect, then every 10 min while online (a ride ended with a long
-press shows up without a reconnect), 5 min after a failure. Only finished sessions, never
-`CUR/`. What has been uploaded is listed in `/bcpush.txt` on the SD card (`<path> <size>`); a
-file goes up again only if its size changes (new summary format). Delete the file to upload
-everything again. HTTPS is checked against the common root CAs (Let's Encrypt and the large
+When: 60 s after every WiFi connect (time for a log service in reach to speak up first), then
+every 10 min while online (a ride ended with a long press shows up without a reconnect), 5 min
+after a failure; not while a pull [holds it](#push-and-pull-together). Only finished sessions,
+never `CUR/`. What the service has is listed in `/bcpush.txt` on the SD card (`<path> <size>`,
+uploaded files and those a pull reported); a file goes up again only if its size changes (new
+summary format). Delete the file to upload everything again. HTTPS is checked against the common root CAs (Let's Encrypt and the large
 CAs: ESP-IDF's own "common CAs" bundle, `CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN`, renewed
 with every IDF update); a self-signed certificate does not work. Serial console:
 `push [status|now|test|mark|on|off]`.
@@ -155,7 +163,8 @@ BIKELOG_NEXTCLOUD_INBOX=Push-Inbox
 `BIKELOG_NEXTCLOUD_INBOX` is the folder behind the upload link (or above the device folders),
 seen from the service's Nextcloud account. It looks into the inbox every `BIKELOG_INBOX_INTERVAL_S` (5 min), stores each file and then
 deletes it there; an emptied day folder goes once nothing has been written to it for an hour.
-The folder below the inbox is the network name of the bike computer; `BIKELOG_PULL_TARGETS` maps
+The folder below the inbox is the network name of the bike computer (for a target with a DNS name:
+its first label); `BIKELOG_PULL_TARGETS` maps
 it to the device name (`pendler=TRGB-FL` files `Push-Inbox/TRGB-FL/...` under `pendler`, the
 same sessions as the pull of `TRGB-FL.local`), a name without a target is used as it is. By hand:
 `POST /api/v1/inbox` or `bikelogservice inbox`.
@@ -189,6 +198,42 @@ press *Test target* on `/push` and check that the test file is gone from the fol
 Without a Nextcloud the bike computer can also upload straight to the service, if it can reach it
 (VPN, port forwarding): folder URL `http://<server>:8080/api/v1/devices/<device>/files`, user
 empty, a `BIKELOG_TOKENS` token as the password if auth is on.
+
+### Push and pull together
+
+A bike computer that comes home has both ways open. The service sorts out which file takes
+which ([`puller.py`](https://github.com/euphi/TRGB-BikeComputer/blob/main/Tools/BikeLogService/bikelogservice/puller.py)):
+
+1. As soon as it reaches the device, the pull **asks the push to wait**.
+2. It reads the list. If something is missing, it **collects the push inbox first**, so that a
+   file waiting in the cloud is not fetched from the device as well.
+3. It **tells the device what the service has** (also the files of sessions deleted or archived
+   here): the push will not upload those. Files fetched are reported every minute and at the end,
+   then the push may go on and takes what the pull did not get.
+
+The other direction needs nothing: what the bike computer pushed is in the service after the
+inbox pass, and the pull skips it.
+
+```
+POST /push/have[?hold=<seconds>]          Content-Type: text/plain
+20261018/L_143012.bin 234432              one line per file, as in /bcpush.txt, path as in /log/<path>
+20261018/I_143012.txt 212
+
+200 {"marked": 1, "known": 1, "ignored": 0, "hold": 600}
+```
+
+- At most 100 lines and 4096 bytes per request, an empty body is allowed (hold only).
+- A line counts only if the file on the card has exactly this size: a file that changed since the
+  service got it is still pushed. Anything else is `ignored`.
+- `hold` 0..900 s: no new upload run starts and a running one begins no new file; `hold=0` lifts
+  it, otherwise it ends by itself.
+- It is recorded with the push switched off, too.
+- `400` bad request (nothing is taken), `413` too big, `503` busy: try again. Firmware without
+  the endpoint answers `404` and is pulled as before.
+
+Reporting is on by default (`BIKELOG_PULL_MARK`). Switch it off for a second instance of the
+service, a test one say, that is not where the push goes: otherwise the bike computer would
+never upload what only that instance fetched.
 
 ## GPX export
 
@@ -744,9 +789,10 @@ Environment variables (in the service: `~/bikelog/bikelog.env`):
 | `BIKELOG_DATA_DIR` | `$STATE_DIRECTORY` or `~/.local/state/bikelog` | sessions + SQLite index |
 | `BIKELOG_PORT` | -- | only in the unit: port for `serve` |
 | `BIKELOG_PULL` | `0` | fetching on/off |
-| `BIKELOG_PULL_TARGETS` | `trgb=TRGB-BC` | `device=mdns-name`, comma-separated |
-| `BIKELOG_PULL_INTERVAL_S` | `120` | polling interval |
+| `BIKELOG_PULL_TARGETS` | `trgb=TRGB-BC` | `device=host`, comma-separated: mDNS name, or DNS name / IPv4 address in [another network](#fetching-pull) |
+| `BIKELOG_PULL_INTERVAL_S` | `120` | polling interval (DNS name or address: at most 30 s) |
 | `BIKELOG_PULL_MDNS` | `1` | listen for mDNS announcements |
+| `BIKELOG_PULL_MARK` | `1` | tell the bike computer what is held, make its push wait ([push and pull](#push-and-pull-together)) |
 | `BIKELOG_EXPORT_GPX` | `1` | GPX export on/off |
 | `BIKELOG_EXPORT_DIR` | `<data>/export/gpx` | target directory (must be writable in the unit: `ReadWritePaths=`) |
 | `BIKELOG_PUBLIC_URL` | -- | e.g. `http://server:8080`, for the link in the GPX |

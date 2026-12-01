@@ -46,14 +46,18 @@ class Settings:
     #: Pull the logs from the bike computer when it shows up on the network
     #: (see puller.py). Off by default so tests and ad-hoc runs stay passive.
     pull: bool = False
-    #: device=mdns-host entries, comma separated. The device name is what the
-    #: sessions are filed under; the host is the name the firmware passes to
-    #: MDNS.begin(), without ".local".
+    #: device=host entries, comma separated. The device name is what the sessions are
+    #: filed under; the host is the name the firmware passes to MDNS.begin(), without
+    #: ".local" -- or, for a device mDNS does not reach, its DNS name (first label =
+    #: that same name, the push inbox relies on it).
     pull_targets: list[str] = field(default_factory=lambda: ["trgb=TRGB-BC"])
     #: Fallback poll interval for when an mDNS announcement was missed.
     pull_interval_s: float = 120.0
     #: Listen for mDNS announcements (the trigger that makes pulling immediate).
     pull_mdns: bool = True
+    #: Tell the device which files are held here and make its push wait during a pull
+    #: (POST /push/have). Off for a second instance that is not the one the push goes to.
+    pull_mark: bool = True
 
     #: Write a GPX file per session into export_dir (exporter.py).
     export_gpx: bool = True
@@ -167,6 +171,7 @@ class Settings:
             pull_targets=_split(env.get("BIKELOG_PULL_TARGETS")) or ["trgb=TRGB-BC"],
             pull_interval_s=float(env.get("BIKELOG_PULL_INTERVAL_S", 120)),
             pull_mdns=_flag(env.get("BIKELOG_PULL_MDNS", "1")),
+            pull_mark=_flag(env.get("BIKELOG_PULL_MARK", "1")),
             export_gpx=_flag(env.get("BIKELOG_EXPORT_GPX", "1")),
             export_dir=Path(env["BIKELOG_EXPORT_DIR"]) if env.get("BIKELOG_EXPORT_DIR") else None,
             public_url=(env.get("BIKELOG_PUBLIC_URL") or "").rstrip("/") or None,
