@@ -147,6 +147,21 @@ def test_deleted_session_is_not_fetched_again(store):
     assert store.count() == 0
 
 
+def test_session_deleted_during_the_pull_is_not_revived(store):
+    sync(store, "trgb", "http://bc", FakeDevice(FILES), pause_s=0)
+    changed = dict(FILES, **{"20260927/I_164545.txt": b"start=1758983412\ndist_m=12000\n"})
+
+    class Meanwhile(FakeDevice):
+        def get(self, url):
+            if "/log/" in url:
+                store.delete(store.list()[0].id)
+            return super().get(url)
+
+    result = sync(store, "trgb", "http://bc", Meanwhile(changed), pause_s=0)
+    assert (result.fetched, result.replaced, result.failed) == (0, 0, 0)
+    assert store.count() == 0
+
+
 def test_failed_download_is_retried_on_the_next_sync(store):
     first = sync(store, "trgb", "http://bc",
                  FakeDevice(FILES, fail={"20260927/D_164545.log"}), pause_s=0)

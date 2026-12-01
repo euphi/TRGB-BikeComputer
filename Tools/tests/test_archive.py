@@ -257,3 +257,21 @@ def test_zero_filled_log_is_idle_and_unknown_format_stays_visible(tmp_path):
     assert analysis.refresh(store, background=False) == 0          # nothing to retry, no warning
     assert store.cached_report(odd.id) is None
     store.close()
+
+
+def test_a_session_that_changed_since_it_was_listed_is_left_alone(setup, tmp_path, monkeypatch):
+    """Archiving works through a list; the inbox and the pull store files meanwhile."""
+    settings, store, bc = setup
+    sync(store, "trgb", "http://bc", bc, pause_s=0)
+    later = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=30)
+    stale = store.idle_to_archive(later.isoformat(timespec="seconds"))
+    assert {s.stem for s in stale} == {"_100000", "_110000"}
+    # The one with only a debug log turns out a ride, the other is archived by someone else.
+    store.put_file("trgb", parse_path("20260920/L_110000.bin"), bc.files["20260920/L_090000.bin"])
+    store.mark_archived(next(s.id for s in stale if s.stem == "_100000"))
+    monkeypatch.setattr(store, "idle_to_archive", lambda cutoff: stale)
+    assert archive.archive_idle(store, later) == 0
+    ride = store.find("trgb", "20260920", "_110000")
+    assert ride.deleted_at is None
+    assert all(store.path_for(ride, f.name).exists() for f in ride.files)
+

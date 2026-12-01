@@ -417,7 +417,10 @@ def sync(storage, device: str, base_url: str, http: Http | None = None,
             if not payload:
                 result.skipped += 1
                 continue
-            put = storage.put_file(device, sdfile, payload, source=base_url)
+            put = storage.put_file(device, sdfile, payload, source=base_url, revive=False)
+            if put.status == "deleted":     # since the listing: deleted or archived meanwhile
+                result.skipped += 1
+                continue
             result.bytes += len(payload)
             if put.status == "replaced":
                 result.replaced += 1

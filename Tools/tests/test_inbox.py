@@ -177,6 +177,39 @@ def test_deleted_sessions_stay_deleted(settings, ride_bytes):
     assert store.find("pendler", "20261018", "_143012").deleted_at
 
 
+@pytest.mark.parametrize("how", ["delete", "mark_archived"])
+def test_a_session_deleted_during_the_pass_is_not_revived(settings, ride_bytes, how):
+    """The pass reads what is held once at its start; archiving runs in other threads."""
+    store = Storage(settings)
+    put = store.put_file("pendler", parse_path("20261018/L_143012.bin"), ride_bytes, source="http://pull")
+
+    class Meanwhile(FakeDav):
+        def get(self, url, stream=False):
+            getattr(store, how)(put.session.id)             # after `known`, before the store
+            return super().get(url, stream)
+
+    dav = Meanwhile({"BikeLog-Inbox/TRGB-FL/20261018/L_143012.bin": ride_bytes})
+    result = _collect(store, dav)
+    assert (result.dropped, result.stored, result.unchanged) == (1, 0, 0)
+    assert dav.files == {}
+    session = store.find("pendler", "20261018", "_143012")
+    assert session.deleted_at and session.files[0].source == "http://pull"
+
+
+def test_only_a_held_file_is_refused_for_a_deleted_session(settings, ride_bytes):
+    store = Storage(settings)
+    path = parse_path("20261018/L_143012.bin")
+    first = store.put_file("pendler", path, ride_bytes)
+    store.delete(first.session.id)
+    assert store.put_file("pendler", path, ride_bytes, revive=False).status == "deleted"
+    assert not store.path_for(first.session, path.name).exists()
+    # A file the session never had, or an explicit upload, brings it back as before.
+    other = parse_path("20261018/D_143012.log")
+    assert store.put_file("pendler", other, b"debug\n", revive=False).status == "new"
+    store.delete(first.session.id)
+    assert store.put_file("pendler", other, b"debug\n").session.deleted_at is None
+
+
 def test_a_busy_day_folder_is_kept(settings, ride_bytes):
     """Written to a moment ago: the bike computer may be uploading into it right now."""
     store = Storage(settings)

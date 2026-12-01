@@ -977,14 +977,18 @@ def create_app(settings: Settings | None = None, puller: Puller | None = None) -
         if sdfile.day == sdlayout.WORKDIR:
             raise HTTPException(status.HTTP_409_CONFLICT,
                                 "files of the running session are not taken")
-        if request.headers.get("x-bikelog-auto") == "1" and store.is_deleted(device, sdfile):
+        auto = request.headers.get("x-bikelog-auto") == "1"
+        if auto and store.is_deleted(device, sdfile):
             return {"status": "deleted", "session": None}
         payload = await request.body()
         if not payload:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "empty body")
         if len(payload) > settings.max_upload_bytes:
             raise HTTPException(413, "upload exceeds %d bytes" % settings.max_upload_bytes)
-        result = store.put_file(device, sdfile, payload, source="push:" + principal.name)
+        result = store.put_file(device, sdfile, payload, source="push:" + principal.name,
+                                revive=not auto)
+        if result.status == "deleted":      # deleted while the body came in
+            return {"status": "deleted", "session": None}
         exporter.export_pending(store)
         # Nextcloud is a network call (WebDAV) and the report takes a while --
         # don't hold up the device's upload on either; the session's

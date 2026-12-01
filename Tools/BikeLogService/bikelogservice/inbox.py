@@ -279,8 +279,12 @@ def _take(store, inbox: Inbox, device: str, parts: tuple[str, ...], day: str, na
         _delete(inbox, parts, result)
         result.dropped += 1
         return
-    put = store.put_file(device, sdfile, payload, source="inbox:" + label, keep_original=True)
-    if put.status == "unchanged":
+    put = store.put_file(device, sdfile, payload, source="inbox:" + label, keep_original=True,
+                         revive=False)
+    if put.status == "deleted":     # since `known` was read: archived while we were at it
+        log.info("inbox: %s belongs to a session deleted here - dropped", label)
+        result.dropped += 1
+    elif put.status == "unchanged":
         result.unchanged += 1
     else:
         result.stored += 1

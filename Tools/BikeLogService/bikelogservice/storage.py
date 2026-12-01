@@ -242,7 +242,7 @@ def _distance_clause(min_distance_m: float | None, max_distance_m: float | None,
 @dataclass
 class PutResult:
     session: Session
-    status: str             # "new" | "unchanged" | "replaced"
+    status: str             # "new" | "unchanged" | "replaced" | "deleted" (not stored)
 
 
 class Storage:
@@ -302,6 +302,11 @@ class Storage:
     def close(self) -> None:
         with self._lock:
             self._db.close()
+
+    @property
+    def lock(self) -> threading.RLock:
+        """Held across several calls that must see and change the same state (archive.py)."""
+        return self._lock
 
     # --- paths ---------------------------------------------------------
 
@@ -443,12 +448,15 @@ class Storage:
     # --- mutations -----------------------------------------------------
 
     def put_file(self, device: str, sdfile: SdFile, payload: bytes,
-                 source: str | None = None, keep_original: bool = False) -> PutResult:
+                 source: str | None = None, keep_original: bool = False,
+                 revive: bool = True) -> PutResult:
         """Store one file of a session, creating the session on first sight.
         keep_original: save what gets overwritten, see keep_original() (the push inbox).
 
         A tombstoned session is revived: an explicit upload means someone wants it.
-        (The puller never gets here for those -- known_files() tells it to skip.)
+        revive=False (pull, push inbox, automatic push): a file held by a session that
+        is deleted by now does not bring it back, the status is "deleted". They look at
+        known_files() first, but the session may be archived while the file is on its way.
         """
         if sdfile.day == sdlayout.WORKDIR:
             raise sdlayout.BadPath("files of the running session are not taken")
@@ -462,6 +470,8 @@ class Storage:
                     "VALUES (?, ?, ?, ?, ?)", (device, sdfile.day, sdfile.stem, now, now))
                 session = self.get(cur.lastrowid)
             elif session.deleted_at:
+                if not revive and any(f.name == sdfile.name for f in session.files):
+                    return PutResult(session, "deleted")
                 self._db.execute("UPDATE sessions SET deleted_at = NULL, archived_at = NULL WHERE id = ?",
                                  (session.id,))
                 self._db.execute("DELETE FROM files WHERE session_id = ?", (session.id,))

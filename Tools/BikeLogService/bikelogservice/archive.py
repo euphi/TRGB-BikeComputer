@@ -50,6 +50,12 @@ def move_files(store: Storage, session) -> None:
         (store.settings.gpx_dir / session.gpx_file).unlink(missing_ok=True)
 
 
+def _still_idle(store: Storage, session_id: int):
+    """The session as it is now, if it is still there and idle."""
+    session = store.get(session_id)
+    return session if session and session.idle else None
+
+
 def delete_on_device(store: Storage, puller, sessions) -> tuple[int, list[str]]:
     """Delete these sessions' files on the bike computer now (puller.delete_files raises
     DeviceUnavailable when it is not reachable). A session whose files are all gone from
@@ -81,17 +87,21 @@ def archive_gone_idle(store: Storage, device: str, listed: set[str]) -> int:
     on the bike computer itself): archived and forgotten by the index, as delete_on_device
     would. Rides are left alone. The caller makes sure the listing is not empty."""
     done = 0
-    for session in store.idle_sessions():
-        if session.device != device or not session.files:
+    for found in store.idle_sessions():
+        if found.device != device:
             continue
-        if any(SdFile(session.day, f.name).path in listed for f in session.files):
-            continue
-        try:
-            move_files(store, session)
-        except OSError as exc:
-            log.warning("archiving session %d failed: %s", session.id, exc)
-            continue
-        store.remove_index(session.id)
+        with store.lock:
+            session = _still_idle(store, found.id)
+            if session is None or not session.files:
+                continue
+            if any(SdFile(session.day, f.name).path in listed for f in session.files):
+                continue
+            try:
+                move_files(store, session)
+            except OSError as exc:
+                log.warning("archiving session %d failed: %s", session.id, exc)
+                continue
+            store.remove_index(session.id)
         done += 1
     if done:
         log.info("%s: %d idle session(s) gone from the card, archived", device, done)
@@ -106,13 +116,19 @@ def archive_idle(store: Storage, now: datetime.datetime | None = None) -> int:
     now = now or datetime.datetime.now(datetime.timezone.utc)
     cutoff = (now - datetime.timedelta(days=days)).isoformat(timespec="seconds")
     done = 0
-    for session in store.idle_to_archive(cutoff):
-        try:
-            move_files(store, session)
-        except OSError as exc:
-            log.warning("archiving session %d failed: %s", session.id, exc)
-            continue
-        store.mark_archived(session.id)
+    for found in store.idle_to_archive(cutoff):
+        # One at a time under the lock: moving and marking must not have a file stored in
+        # between, and meanwhile the session may have turned out a ride or been archived.
+        with store.lock:
+            session = _still_idle(store, found.id)
+            if session is None:
+                continue
+            try:
+                move_files(store, session)
+            except OSError as exc:
+                log.warning("archiving session %d failed: %s", session.id, exc)
+                continue
+            store.mark_archived(session.id)
         done += 1
     if done:
         log.info("%d idle session(s) archived to %s", done, store.settings.archive_dir)
