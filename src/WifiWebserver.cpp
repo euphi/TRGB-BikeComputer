@@ -596,6 +596,10 @@ void WifiWebserver::pollScan() {
 			scanCache[at].rssi = rssi;
 			scanCache[at].open = WiFi.encryptionType(i) == WIFI_AUTH_OPEN;
 			scanCache[at].known = false;
+			scanCache[at].channel = (uint8_t) WiFi.channel(i);
+			const uint8_t* b = WiFi.BSSID(i);
+			if (b) memcpy(scanCache[at].bssid, b, 6);
+			else scanCache[at].channel = 0;		// no BSSID: do not pin
 			count++;
 		}
 		for (size_t i = 0; i < count; i++) hash += hashSsid(scanCache[i].ssid);		// order independent
@@ -623,8 +627,14 @@ size_t WifiWebserver::getScan(WifiScanEntry* out, size_t max) {
 // ---------------------------------------------------------------------------
 
 // Tries the next candidate, or ends the round and waits for the next scan.
-void WifiWebserver::connectNext() {
+// With `pin` the attempt names the channel and BSSID of the strongest access point the scan just
+// saw: the driver then neither scans again nor takes the first access point of that name it comes
+// across (its fast scan stops at the first match, not the strongest). If the attempt fails (the
+// access point gone or on another channel by now, or anything else), checkLoop() repeats it once
+// without (pin = false).
+void WifiWebserver::connectNext(bool pin) {
 	char ssid[WifiCfg::SSID_MAX + 1] = "", pw[WifiCfg::PW_MAX + 1] = "";
+	uint8_t channel = 0, bssid[6];
 	while (candidateIdx < candidateCount) {
 		{
 			Lock lock(cfgMutex);
@@ -632,6 +642,12 @@ void WifiWebserver::connectNext() {
 			strlcpy(ssid, cfg.ssid(i), sizeof(ssid));
 			strlcpy(pw, cfg.password(i), sizeof(pw));
 			strlcpy(statusSsid, ssid, sizeof(statusSsid));
+			for (size_t k = 0; pin && ssid[0] && k < scanCount; k++) {
+				if (strcmp(scanCache[k].ssid, ssid) != 0) continue;
+				channel = scanCache[k].channel;
+				memcpy(bssid, scanCache[k].bssid, sizeof(bssid));
+				break;
+			}
 		}
 		if (ssid[0]) break;		// the list changed under us
 		candidateIdx++;
@@ -641,10 +657,16 @@ void WifiWebserver::connectNext() {
 		enterPhase(WifiPhase::WAITING);
 		return;
 	}
-	bclog.logf(BCLogger::Log_Info, TAG, "WiFi: connecting to \"%s\" (%u of %u)", ssid,
-	           (unsigned) candidateIdx + 1, (unsigned) candidateCount);
+	pinned = channel != 0;
+	if (pinned)
+		bclog.logf(BCLogger::Log_Info, TAG, "WiFi: connecting to \"%s\" (%u of %u), channel %u, BSSID %02x:%02x:%02x:%02x:%02x:%02x",
+		           ssid, (unsigned) candidateIdx + 1, (unsigned) candidateCount, (unsigned) channel,
+		           bssid[0], bssid[1], bssid[2], bssid[3], bssid[4], bssid[5]);
+	else
+		bclog.logf(BCLogger::Log_Info, TAG, "WiFi: connecting to \"%s\" (%u of %u)", ssid,
+		           (unsigned) candidateIdx + 1, (unsigned) candidateCount);
 	WiFi.disconnect();
-	WiFi.begin(ssid, pw[0] ? pw : nullptr);
+	WiFi.begin(ssid, pw[0] ? pw : nullptr, channel, pinned ? bssid : nullptr);
 	memset(pw, 0, sizeof(pw));
 	enterPhase(WifiPhase::CONNECTING);
 }
@@ -743,8 +765,16 @@ void WifiWebserver::checkLoop() {
 			setupWebserver();
 			startMdns();
 			publishUi();
-		} else if (st == WL_NO_SSID_AVAIL || st == WL_CONNECT_FAILED || now - phaseSince > CONNECT_TIMEOUT_MS) {
+		} else if (((st == WL_NO_SSID_AVAIL || st == WL_CONNECT_FAILED) && now - phaseSince > FAIL_GRACE_MS)
+		           || now - phaseSince > CONNECT_TIMEOUT_MS) {
 			bclog.logf(BCLogger::Log_Info, TAG, "WiFi: \"%s\" failed (status %d)", statusSsid, (int) st);
+			// Whatever went wrong, the same network gets a second go exactly as before pinning
+			// existed (no channel, no BSSID): pinning must never be why the device stays offline --
+			// without WiFi there is no OTA. Costs one more attempt at a full access point.
+			if (pinned) {
+				connectNext(false);
+				break;
+			}
 			candidateIdx++;
 			connectNext();
 		}

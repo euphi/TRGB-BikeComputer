@@ -23,6 +23,8 @@ struct WifiScanEntry {
 	int8_t rssi;
 	bool open;
 	bool known;		// stored in the network list
+	uint8_t channel;	// of the strongest access point with that name (autoconnect pins to it)
+	uint8_t bssid[6];
 };
 
 // What the device is doing with the radio, for the UI and /wifi/state.
@@ -61,6 +63,9 @@ class WifiWebserver {
 public:
 	static constexpr uint32_t OFFLINE_TIMEOUT_MS = 5 * 60 * 1000;
 	static constexpr uint32_t CONNECT_TIMEOUT_MS = 15 * 1000;		// per network
+	// WiFi.begin() does not reset WiFi.status(): until the driver reports on the new attempt it
+	// still shows how the previous one failed, which would end the new one before it started.
+	static constexpr uint32_t FAIL_GRACE_MS = 3 * 1000;
 	static constexpr uint32_t RESCAN_PAUSE_MS = 15 * 1000;			// nothing in range / everything failed
 	static constexpr size_t SCAN_MAX = 20;
 
@@ -141,6 +146,7 @@ private:
 	uint8_t candidates[WifiCfg::MAX_NETWORKS];
 	uint8_t candidateCount = 0;
 	uint8_t candidateIdx = 0;
+	bool pinned = false;					// the current attempt names channel + BSSID from the scan
 	bool mdnsStarted = false;
 	bool everConnected = false;				// since WiFi was last switched on: tells "not found" from "lost"
 	char statusSsid[WifiCfg::SSID_MAX + 1] = "";	// guarded by cfgMutex, for getStatus()
@@ -149,7 +155,7 @@ private:
 	void startAutoconnect(bool force);
 	void startAccessPoint();
 	void disableWifi(const char* reason);	// reason: status text for the settings screen
-	void connectNext();
+	void connectNext(bool pin = true);		// pin: channel + BSSID from the scan, if it has them
 	void startMdns();
 	void stopMdns();
 	// Captive portal of the access point: every name resolves to the device and unknown URLs
