@@ -23,6 +23,8 @@ Help is welcome, especially where marked.
 | Height calibration ([doc](HEIGHT.md)) | presets, manual entry and web page tested on the device; the GPS button shows the phone's GPS height; calibrating with it has not been tried yet |
 | Progress display during a firmware update (fill level rising from the bottom) | shown on the device; the picture still shifts and drops out while the flash is written, a property of the hardware ([pitfalls](PITFALLS.md)) |
 | Forumslader variant | builds, rarely tested; its screen is the last one from the old SquareLine UI |
+| SD logging after a write error (fixed DMA buffer, reopen, red icon, [pitfalls](PITFALLS.md#sd-card-one-failed-write-kills-an-open-file-for-good)) | new (2026-12-06) after a ride without data log: DMA buffer and reopen (`sim sdfail`) tested on the device; the red icon for a lasting fault only with the build, not provoked; not ridden yet |
+| GPS speed when the wheel sensor drops out (orange number) | new (2026-12-06): host test, on the device with the simulator build (`sim gps`: switch over, distance at GPS speed, back to the wheel without counting twice, GPS lost); not ridden with real GPS yet |
 
 ## Known bugs
 
@@ -30,11 +32,11 @@ Open, to be fixed.
 
 - **Crash when setting off with the home WiFi** (2026-10-24): WiFi still connected and four BLE
   peers connecting at once -- after that nothing more reached the SD card (last `MEM` line:
-  12.5 KB internal free, DMA 4.9 KB), a panic about 12 minutes later. Suspected: DMA heap too
-  low, SD write errors, later out of memory. Without WiFi the ride ran stable; WiFi + four peers
-  ran without a crash on 2026-11-22, lowest free internal heap 4172 bytes. Proposal: keep
-  the write error counters across a reset (RTC RAM or NVS), because in exactly this case the SD
-  log takes nothing more.
+  12.5 KB internal free, DMA 4.9 KB), a panic about 12 minutes later. The SD part is explained
+  and fixed since 2026-12-06 (the same happened on that ride: SD write errors for lack of DMA
+  memory, which FatFS keeps per file, see [pitfalls](PITFALLS.md#sd-card-one-failed-write-kills-an-open-file-for-good)).
+  Still open: the panic (out of memory?). Proposal: keep the write error counters across a reset
+  (RTC RAM or NVS).
 - **A climb's category can drop again in the rolling profile**: it is computed from the steep
   core inside the current window, so it can sink once the rider is past the core. It should
   be held per climb (id).

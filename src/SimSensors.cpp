@@ -37,12 +37,12 @@ void SimSensors::setup() {
 		Command command(c);
 		sim.handleCommand(command.getArgument(0).getValue(), command.getArgument(1).getValue(), command.getArgument(2).getValue());
 	}, +[](uint8_t pos, SerialConsole::Matches& m) {
-		if (pos == 1) {m.add("status"); m.add("stop");}
+		if (pos == 1) {m.add("status"); m.add("stop"); m.add("gps"); m.add("sdfail");}
 	});
 	simCmd.addPositionalArgument("a", "status");
 	simCmd.addPositionalArgument("b", "");
 	simCmd.addPositionalArgument("c", "");
-	simCmd.setDescription("Sensor simulator: sim <km/h> [<rpm>|-] [<bpm>|-] | sim stop | sim status");
+	simCmd.setDescription("Sensor simulator: sim <km/h> [<rpm>|-] [<bpm>|-] | sim stop | sim status | sim gps <km/h>|off | sim sdfail");
 
 	// Action routes before "/debug/sim": a plain route also matches "<uri>/..." (see /debug/imu)
 	AsyncWebServer& server = webserver.getServer();
@@ -64,6 +64,17 @@ void SimSensors::setup() {
 	server.on("/debug/sim/stop", HTTP_GET, [this](AsyncWebServerRequest *request) {
 		stop();
 		request->send(200, "text/plain", "Stopped");
+	});
+	// Same as "sim gps <km/h>|off" and "sim sdfail" (no serial console on the bike)
+	server.on("/debug/sim/gps", HTTP_GET, [this](AsyncWebServerRequest *request) {
+		const String v = request->hasParam("kmh") ? request->getParam("kmh")->value() : String("off");
+		handleCommand("gps", v, "");
+		request->send(200, "text/plain", isnan(gpsKmh) ? "GPS off" : "GPS on");
+	});
+	server.on("/debug/sim/sdfail", HTTP_GET, [](AsyncWebServerRequest *request) {
+		const long n = request->hasParam("n") ? constrain(request->getParam("n")->value().toInt(), 1, 255) : 1;
+		bclog.simForceReopen(static_cast<uint8_t>(n));
+		request->send(200, "text/plain", "data log counts as stuck in the next " + String(n) + " check(s)");
 	});
 	server.on("/debug/sim.json", HTTP_GET, [this](AsyncWebServerRequest *request) {
 		String json;
@@ -129,6 +140,22 @@ void SimSensors::tick() {
 	portEXIT_CRITICAL(&mux);
 	const uint32_t now = millis();
 
+	const float g = gpsKmh;
+	if (!isnan(g)) {
+		SGpsFix f;
+		f.valid = true;
+		f.hasSpeed = true;
+		f.speedCms = static_cast<uint32_t>(g / 0.036f + 0.5f);
+		f.fixAgeMs = 300;
+		f.hasAccuracy = true;
+		f.accuracyMX10 = 50;
+		stats.onGpsFix(f);
+		gpsFed = true;
+	} else if (gpsFed) {
+		gpsFed = false;
+		stats.onGpsGone();
+	}
+
 	if (!act) {
 		if (running) {
 			// Like switching the sensors off -- what BLEDevices::updateDisconnectedDev() does
@@ -187,6 +214,25 @@ void SimSensors::handleCommand(const String& a, const String& b, const String& c
 	if (a.equalsIgnoreCase("stop")) {
 		stop();
 		Serial.println("Simulator: sensors off");
+		return;
+	}
+	if (a.equalsIgnoreCase("gps")) {
+		const float g = b.toFloat();
+		if (b.isEmpty() || b.equalsIgnoreCase("off")) {
+			gpsKmh = NAN;
+			Serial.println("Simulator: GPS fixes off (TrailBridge gone)");
+		} else if (g >= 0 && g <= 120) {
+			gpsKmh = g;
+			Serial.printf("Simulator: real GPS fix at %.1f km/h every second\r\n", g);
+		} else {
+			Serial.println("Usage: sim gps <km/h 0..120>|off");
+		}
+		return;
+	}
+	if (a.equalsIgnoreCase("sdfail")) {
+		const long n = b.isEmpty() ? 1 : constrain(b.toInt(), 1, 255);
+		bclog.simForceReopen(static_cast<uint8_t>(n));
+		Serial.printf("Simulator: data log counts as stuck in the next %ld check(s) of 5 s (reopen test; > 6 = red icon)\r\n", n);
 		return;
 	}
 	auto opt = [](const String& s) -> int16_t {return (s.isEmpty() || s == "-") ? -1 : static_cast<int16_t>(s.toInt());};

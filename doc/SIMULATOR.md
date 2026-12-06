@@ -100,6 +100,11 @@ sim 25 - -        speed sensor only
 sim 0             standing (sensors stay connected)
 sim stop          sensors off
 sim               status
+sim gps 22        a real (not simulated) GPS fix at 22 km/h every second, as TrailBridge
+                  sends it -- with "sim stop" the GPS speed takes over (orange number)
+sim gps off       GPS fixes off (like TrailBridge disconnecting)
+sim sdfail [n]    the data log counts as stuck in the next n checks (5 s each, default 1): tests the
+                  reopen of BCLogger::checkOpenFiles(); n > 6 lasts past STALL_MS = red icon + message
 ```
 
 ### Web: `/debug/sim` (also in the debug menu)
@@ -109,7 +114,8 @@ GPX player in the browser. The player runs in the tab -- keep it in the foregrou
 background tabs are throttled.
 
 Directly: `/debug/sim/set?speed=25&cad=85&hr=140` (`cad`/`hr` empty or `-` = off),
-`/debug/sim/stop`, `/debug/sim.json`.
+`/debug/sim/stop`, `/debug/sim.json`, `/debug/sim/gps?kmh=22` (without `kmh`: off),
+`/debug/sim/sdfail?n=10` -- the last two for tests on the bike, where there is no serial console.
 
 ### Playing a GPX from the computer: `bikelog sim`
 

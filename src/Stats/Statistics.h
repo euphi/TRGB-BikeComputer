@@ -13,6 +13,8 @@
 //#include <Stats/Distance.h>
 class Distance;
 #include "BikeGpsProtocol.h"
+#include "SpeedSource.h"
+#include "BCLogger.h"
 
 #include <ringbuffer.hpp>
 
@@ -218,6 +220,13 @@ private:
 	bool cadenceLow() const {return cadence >= 0 && cadence < 40;}
 	float speed=0.0;
 	uint32_t speedUpdateMs = 0;			// millis() of the last addSpeed() -- the ImuTask derives dv/dt from these updates
+	// Wheel sensor or TrailBridge's GPS speed (SpeedSource.h). Selector and wheelConnected are
+	// only touched from the BLE host task (wheel notifications and GPS frames both arrive there).
+	SpeedSource::Selector speedSel;
+	bool wheelConnected = false;			// what setConnected() last said about the wheel sensor
+	std::atomic<bool> speedFromGps{false};
+	void applySpeedUpdate(const SpeedSource::Update& u);
+	BCLogger::LogHealth logHealthShown = BCLogger::LogHealth::OK;
 
 	// Road quality on the UI: pushed when it changes, and every 10 s regardless
 	uint8_t roadClassShown = 255;
@@ -332,6 +341,12 @@ public:
 	// Distance ridden with the sensor connected, called from Distance::updateRevs() (never with
 	// reconnect gaps). Only needed to know the FreeRide/Cruise distance, see distFree[].
 	void addDistanceDelta(float deltaM);
+	// Speed source (SpeedSource.h): every GPS frame / TrailBridge gone (BLE task), every
+	// notification of the wheel sensor (Distance::updateRevs()).
+	void onGpsFix(const SGpsFix& fix);
+	void onGpsGone();
+	void noteWheelSample();
+	bool isSpeedFromGps() const {return speedFromGps;}
 
 
 	uint32_t getTime(ESummaryType type, EAvgType avgtype) const;

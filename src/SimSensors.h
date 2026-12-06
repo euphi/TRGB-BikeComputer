@@ -89,6 +89,10 @@ private:
 	int16_t cadenceRpm = -1;
 	int16_t hr = -1;
 	bool cadenceSent = false, hrSent = false;	// a notification went out -> needs a disconnect when dropped
+	// "sim gps <km/h>": a real (not simulated) GPS fix per tick into the speed source, as
+	// TrailBridge sends it -- to test the GPS speed fallback without riding (SpeedSource.h).
+	volatile float gpsKmh = NAN;
+	bool gpsFed = false;
 
 	uint32_t lastTickMs = 0;
 	// Wheel and crank: position in revolutions (the whole part is the counter a sensor

@@ -74,6 +74,9 @@ oder Uhrzeit, Fahrzustand, Symbole für WLAN, GPS-Fix und Akku.
   Sensoren werden einmal gekoppelt und an ihre Adresse gebunden
 - Die GPS-Position des Handys (über TrailBridge) für das Fahrtenlog und seine Zeit für
   die Uhr, wenn kein WLAN da ist
+- GPS-Geschwindigkeit als Ersatz: Fällt der Radsensor während der Fahrt aus (leere
+  Batterie), kommen Geschwindigkeit und Strecke aus der GPS-Geschwindigkeit von TrailBridge,
+  die Zahl wird orange
 - BME280: barometrische Höhe und Steigung, Temperatur
   ([Höhenkalibrierung](HEIGHT.md))
 - IMU-Sensor BMI160 zur Erfassung der [Straßenqualität](ROADQUALITY.md)
@@ -87,7 +90,9 @@ vergessen), Höhenkalibrierung, IMU-Kalibrierung, Neustart und Ausschalten.
 **Aufzeichnung**
 
 - Binärlog auf SD-Karte in datierten Ordnern: Fahrdaten alle 5 s mit GPS-Position und
-  Fahrzuständen
+  Fahrzuständen. Eine Datei, in die nichts mehr ankommt, wird von selbst neu geöffnet; hilft
+  auch das nicht, wird das Fahrzustands-Symbol rot und eine Meldung sagt, dass die Fahrt nicht
+  aufgezeichnet wird
 - Debug-Log und rohes Forumslader-Log (auf dem Gerät wieder abspielbar)
 - Python-[Werkzeuge](TOOLS.md), die Logs in CSV und GPX umwandeln, und ein
   [Dienst](LOGSERVICE.md), der die Sitzungen abholt, sobald der Fahrradcomputer im WLAN

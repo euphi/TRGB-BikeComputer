@@ -21,6 +21,9 @@ public:
 	void fill(StatsStore::Blob& blob) const;
 
 	void updateRevs(uint32_t revs, uint16_t timestamp);
+	// Distance from the GPS speed while the wheel sensor is out (Statistics, SpeedSource.h).
+	// The next wheel notification then becomes the new base instead of adding its revs.
+	void addExternalDistance(float m);
 #ifdef BC_FL_SUPPORT
 	void updateRevsFL(uint32_t revs, float pulses_per_s);
 #endif
@@ -45,7 +48,8 @@ private:
 
 	// Internal data to manage updates
 	uint32_t lastRevs = 0;
-	bool revsInitialized = false;	// lastRevs holds a received value -- 0 is a legal counter value for sensors that restart at 0
+	bool revsInitialized = false;
+	bool externalSinceRevs = false;	// addExternalDistance() since the last updateRevs()	// lastRevs holds a received value -- 0 is a legal counter value for sensors that restart at 0
 	uint32_t last_speedUpdate = 0;
 	uint16_t lastTimestamp = 0;
 	uint8_t currentBikeIdx=0;

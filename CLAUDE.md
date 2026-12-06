@@ -124,6 +124,9 @@ Mobilfunk); danach das Netz mit `cmd wifi forget-network <id>` wieder vergessen.
 
 ## Binärlog und Wegequalität
 
+- Offene Logdateien: ein SD-Schreibfehler legt eine offene Datei dauerhaft lahm (FatFS `fp->err`),
+  deshalb fester DMA-Puffer und `BCLogger::checkOpenFiles()` (Größe prüfen, neu öffnen), siehe
+  `doc/PITFALLS.md` „SD card: one failed write…“. Test: `sim sdfail`.
 - Binärlog `L_*.bin`: Format v2, 64-Byte-Sätze mit Typ-Byte (Fahrdaten /
   Wegequalität / Stoß / manuelles Label). Layout in `src/LogRecords.h`, Reader
   `Tools/bikelog/record.py`. Beide nur gemeinsam ändern; `FORMAT_VERSION`
@@ -243,6 +246,15 @@ Mobilfunk); danach das Netz mit `cmd wifi forget-network <id>` wieder vergessen.
   (`route demo` zeigt den Screen ohne Handy), `/debug/route.json`.
 - Zeilen der Liste entstehen zur Laufzeit (`RimRidgeRouteCustFunc.cpp`, wie die WLAN-Liste);
   Namen kürzt `fitText()` selbst (`LV_LABEL_LONG_DOT` bricht erst um, `doc/PITFALLS.md`).
+
+## Geschwindigkeitsquelle (Rad oder GPS)
+
+`src/SpeedSource.*` (reiner Teil, Host-Test `test/native_speedsource/`, Build-Befehl im Dateikopf):
+Fällt der Radsensor aus (getrennt oder 5 s still) und meldet TrailBridge >= 8 km/h, kommen
+Geschwindigkeit und Strecke aus `SPEED_CMS` (Zahl orange, Log-Flag `LOG_SPEED_GPS`); zurück nach
+drei regelmäßigen Radmeldungen. Anbindung `Statistics::onGpsFix()`/`applySpeedUpdate()`, die Strecke
+schiebt `Distance::addExternalDistance()` in die Basis, die nächste Radmeldung wird neue Basis
+(keine Doppelzählung). Test am Gerät: Simulator-Build, `sim gps <km/h>` + `sim stop`.
 
 ## Akku-Ladezustand
 

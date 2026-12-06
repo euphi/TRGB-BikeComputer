@@ -184,6 +184,10 @@ void UIFacade::updateHandler() {
 			// task watchdog (core dump 2026-10-02 00:22, TrailBridge test ride: nav frame and
 			// simulated speed both once a second).
 			if (xSemaphoreTake(xUpdateFast, static_cast<TickType_t>(0) ) == pdTRUE) {		// Semaphore is used for message "please update" only. So there is no reason to wait.
+				if (speedGps != speedGpsShown) {
+					speedGpsShown = speedGps;
+					ui_RimRidgeSetSpeedFromGps(speedGpsShown);
+				}
 				ui_RimRidgeUpdateSpeed(speed);
 				ui_RimRidgeUpdateCadence(cad);
 				ui_RimRidgeUpdateHR(hr);
@@ -345,6 +349,11 @@ void UIFacade::updateIntBatteryInt() {
 
 void UIFacade::updateSpeed(float _speed) {
 	speed=_speed;
+	xSemaphoreGive(xUpdateFast);
+}
+
+void UIFacade::updateSpeedSource(bool gps) {
+	speedGps = gps;
 	xSemaphoreGive(xUpdateFast);
 }
 
@@ -895,16 +904,30 @@ bool UIFacade::runLocked(const std::function<void()>& fn, uint32_t timeoutMs) {
 	return true;
 }
 
+// Both are called from Statistics::cycle() (esp_timer task: auto-off countdown, "ride is not
+// recorded"), so the LVGL calls need xUIDrawMutex like every other update from outside the UI
+// task. Without it the box was created while the UI task laid out the screen: panic in
+// lv_obj_update_layout() on freed memory (simulator build 2026-12-06, first "not recorded" box).
 void UIFacade::showMsgBox(const String &msgText, const MsgBoxCallBack &cb) {
 	if (msgCB != NULL) {
 		msgCB(false);
 	}
 	msgCB = cb;
-	ui_MsgBox(msgText.c_str());
+	bool uiTask = isDrawTask();
+	if (uiTask || xSemaphoreTake(xUIDrawMutex, 250 / portTICK_PERIOD_MS) == pdTRUE) {
+		ui_MsgBox(msgText.c_str());
+		if (!uiTask) xSemaphoreGive(xUIDrawMutex);
+	} else {
+		bclog.log(BCLogger::Log_Warn, BCLogger::TAG_UI, "Message box blocked by mutex");
+	}
 }
 
 void UIFacade::updateMsgBox(const String& msgText) {
-	ui_MsgBoxUpdate(msgText.c_str());
+	bool uiTask = isDrawTask();
+	if (uiTask || xSemaphoreTake(xUIDrawMutex, 250 / portTICK_PERIOD_MS) == pdTRUE) {
+		ui_MsgBoxUpdate(msgText.c_str());
+		if (!uiTask) xSemaphoreGive(xUIDrawMutex);
+	}
 }
 
 void UIFacade::msgCBFct(bool ok) {

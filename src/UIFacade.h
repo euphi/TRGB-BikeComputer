@@ -9,6 +9,7 @@
 
 #include <Arduino.h>
 #include <Ticker.h>
+#include <atomic>
 #include "freertos/semphr.h"
 
 #ifdef BC_FL_SUPPORT
@@ -27,6 +28,7 @@ public:
 	void updateHandler();
 
 	void updateSpeed(float speed);		// speed in km/h as float
+	void updateSpeedSource(bool gps);	// speed from TrailBridge's GPS (wheel sensor out): shown in orange
 	void updateCadence(uint16_t cad);	// cadence in revs per min
 	void updateHR(uint16_t hr);       	// heartbet in beats per min
 	void updateGrad(float grad, float height);	// grad(ient) in permille,
@@ -218,6 +220,8 @@ private:
 	//TODO: Use notify/poll mechanism instead of storing data
 	int16_t hr = -1, cad = -1;
 	float grad = NAN, height = NAN, speed = NAN;
+	std::atomic<bool> speedGps{false};
+	bool speedGpsShown = false;			// UI task only
 
 	Statistics::ESummaryType statMode = Statistics::SUM_ESP_START;
 	Statistics::EAvgType     statTimeMode = Statistics::AVG_ALL;

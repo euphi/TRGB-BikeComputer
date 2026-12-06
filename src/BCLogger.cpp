@@ -52,6 +52,36 @@ void BCLogger::checkTagTablesComplete() const {
 
 const String BCLogger::LOGDIR = "/BIKECOMP";
 
+namespace {
+// SD_MMC keeps the card in a protected member; a member pointer named through a derived class
+// is the legal way to reach it (the class is never instantiated).
+struct SdCardAccess : fs::SDMMCFS {
+	static sdmmc_card_t* card(fs::SDMMCFS& sd) {return sd.*(&SdCardAccess::_card);}
+};
+
+// The FatFS sector buffers live in PSRAM (CONFIG_FATFS_PER_FILE_CACHE +
+// CONFIG_FATFS_ALLOC_PREFER_EXTRAM), which the SDMMC DMA cannot read. So for every sector the
+// driver allocated a bounce buffer from internal DMA RAM (sdmmc_write_sectors() ->
+// allocate_dma_buf()), and when that failed the write failed -- which FatFS remembers per file
+// (see OpenFile in BCLogger.h). Internal RAM runs short with three BLE links, WLAN and a few
+// HTTP requests (ride 2026-12-06: lowest point 3.7 KB, data log lost for 2.5 h; Sept 2026:
+// 3cb6293). With host.dma_aligned_buffer set, the driver uses that buffer instead and never
+// allocates. One sector is what it allocated anyway (unaligned_multi_block_rw_max_chunk_size
+// is 0 = one block per transfer), so this costs no speed. The FatFS volume lock serialises all
+// transfers of the card, so one buffer is enough.
+// Returns the buffer's size, 0 if there is none (logged by the caller once the session's
+// debug log is open -- lines before it only reach the serial console).
+size_t reserveSdDmaBuffer() {
+	sdmmc_card_t* card = SdCardAccess::card(SD_MMC);
+	if (!card) return 0;
+	if (!card->host.dma_aligned_buffer) {
+		const size_t size = card->csd.sector_size ? card->csd.sector_size : 512;
+		card->host.dma_aligned_buffer = heap_caps_malloc(size, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+	}
+	return card->host.dma_aligned_buffer ? heap_caps_get_allocated_size(card->host.dma_aligned_buffer) : 0;
+}
+}
+
 void cmdCB(cmd *c) {
 	const Command cmd(c); // Create wrapper object
 	bclog.handleCommand(cmd);
@@ -162,8 +192,10 @@ void BCLogger::setup() {
 	uint8_t cardType = SD_MMC.cardType();
 	if (cardType == CARD_NONE) {
 		log(Log_Warn, TAG_SD, "No SD card attached!");
+		sdMissing = true;
 		return;
 	}
+	const size_t sdDmaBuf = reserveSdDmaBuffer();
 	logf(Log_Info, TAG_SD, "SD Card Type: %s", (cardType == CARD_MMC) ? "MMC" : (cardType == CARD_SD) ? "SDSC" : (cardType == CARD_SDHC) ? "SDHC" : "UNKNOWN");
 	logf(Log_Info, TAG_SD, "SD Card Size: %lluMB", SD_MMC.cardSize() / (1024 * 1024));
 	logf(Log_Info, TAG_SD, "Total space: %lluMB", SD_MMC.totalBytes() / (1024 * 1024));
@@ -175,6 +207,8 @@ void BCLogger::setup() {
 		log(Log_Error, TAG_SD, "Failed to create dir " + LogSessions::WORKDIR);
 
 	startSession();
+	if (sdDmaBuf) logf(Log_Info, TAG_SD, "SD DMA buffer reserved (%u byte)", (unsigned)sdDmaBuf);
+	else log(Log_Error, TAG_SD, "No internal RAM for the SD DMA buffer - SD writes may fail when memory runs short");
 
 	// TODO: save_coredump_to_littlefs() is disabled on purpose, not just unfinished -- enabling it
 	// previously caused a boot-time crash loop: writing the coredump to LittleFS itself crashed
@@ -217,6 +251,12 @@ void BCLogger::startSession() {
 	fdebug = SD_MMC.open(file_debuglog, FILE_APPEND, true);
 	fdata  = SD_MMC.open(file_data, FILE_APPEND, true);
 	fnmea  = SD_MMC.open(file_nmealog, FILE_APPEND, true);
+	for (uint_fast8_t i = 0; i < OF_COUNT; i++) {
+		File& f = (i == OF_DEBUG) ? fdebug : (i == OF_NMEA) ? fnmea : fdata;
+		ofSize[i] = f ? f.size() : 0;
+		ofDirty[i] = false;
+	}
+	dataBadSinceMs = 0;
 
 	// The start line and the step reference must be taken at the same moment: a clock step
 	// is measured against exactly this state.
@@ -381,11 +421,7 @@ void BCLogger::flushAllFiles() {
 		WebInstr::drain();
 		checkClockStep();
 		checkRotate();
-		flushLocked(fdebug);
-		yield();
-		flushLocked(fnmea);
-		yield();
-		flushLocked(fdata);
+		checkOpenFiles();			// flushes fdebug, fnmea, fdata
 		flushLocked(fraw[RAW_CAPTURE]);
 		flushLocked(fraw[RAW_SNIPPETS]);
 	} while (true);
@@ -404,6 +440,64 @@ void BCLogger::flushFiles() {
 			xSemaphoreGive(xPrintMutex);
 		}
 	}
+}
+
+// FlusherTask, every 5 s: flush the session's open files and make sure what was written
+// actually reached the card -- see OpenFile in BCLogger.h for why write() can't tell. A file
+// that was written to but did not grow is closed and reopened for appending (fresh FIL, FatFS'
+// error flag gone); its last few seconds are lost, the rest of the ride is not.
+void BCLogger::checkOpenFiles() {
+	static const char* const NAME[OF_COUNT] = {"debug log", "NMEA log", "data log"};
+	for (uint_fast8_t i = 0; i < OF_COUNT; i++) {
+		File& f = (i == OF_DEBUG) ? fdebug : (i == OF_NMEA) ? fnmea : fdata;
+		const String& path = (i == OF_DEBUG) ? file_debuglog : (i == OF_NMEA) ? file_nmealog : file_data;
+		if (path.isEmpty()) continue;									// no session (no SD card)
+		if (xSemaphoreTake(xPrintMutex, pdMS_TO_TICKS(100)) != pdTRUE) {
+			printf("%lu: !!!!! File flush blocked !!!!!\n", millis());
+			continue;
+		}
+		bool stuck = false;
+#ifdef BC_SIM
+		if (i == OF_DATA && simStuckCycles > 0) {simStuckCycles--; ofDirty[i] = true; ofSize[i] = UINT32_MAX;}
+#endif
+		if (f) {
+			f.flush();
+			if (ofDirty[i]) {
+				const uint32_t size = f.size();							// stat() of the directory entry, which fsync updated
+				stuck = size <= ofSize[i];
+				if (!stuck) ofSize[i] = size;
+			}
+		} else {
+			stuck = ofDirty[i];											// an earlier reopen failed and something waits
+		}
+		ofDirty[i] = false;
+		bool reopened = false;
+		if (stuck) {
+			if (f) f.close();
+			f = SD_MMC.open(path, FILE_APPEND, true);
+			reopened = f;
+			ofSize[i] = f ? f.size() : 0;
+		}
+		xSemaphoreGive(xPrintMutex);
+		if (i == OF_DATA) {
+			if (!stuck) dataBadSinceMs = 0;
+			else if (dataBadSinceMs == 0) dataBadSinceMs = millis() | 1;	// 0 means "fine"
+		}
+		// log() takes xPrintMutex itself -- only after it was given back
+		if (stuck) {
+			const uint32_t n = reopened ? ++sdReopens : sdReopens.load();
+			printf("%lu: !!!!! SD write failed on %s, %s !!!!!\n", millis(), NAME[i], reopened ? "reopened" : "reopen failed");
+			logf(reopened ? Log_Warn : Log_Error, TAG_SD, "SD write failed on %s (%s) - %s, %lu reopen(s) this boot", NAME[i], path.c_str(),
+			     reopened ? "file reopened" : "reopen failed, retrying", (unsigned long)n);
+		}
+		yield();
+	}
+}
+
+BCLogger::LogHealth BCLogger::getLogHealth() const {
+	if (sdMissing) return LogHealth::NO_CARD;
+	const uint32_t badSince = dataBadSinceMs;
+	return (badSince && millis() - badSince > STALL_MS) ? LogHealth::STALLED : LogHealth::OK;
 }
 
 // Time-hint file of the session (format in SessionStats.h). Opened per line: it gets a
@@ -559,7 +653,9 @@ void BCLogger::log(LogType type, LogTag tag, const char* str) {
 	if (write_file) {
 		f = (tag == TAG_RAW_NMEA) ? fnmea : fdebug;
 		if (!f) {
-			Serial.printf("❌ 💾 Failed to use file %s for appending.\n", f.name());
+			// Closed after a write error and not reopened yet: checkOpenFiles() retries while
+			// something is waiting to be written.
+			ofDirty[(tag == TAG_RAW_NMEA) ? OF_NMEA : OF_DEBUG] = true;
 			write_file = false;
 			write_serial = true; // writing to file failed, so send it to serial
 			//if (!write_serial) return;
@@ -579,6 +675,7 @@ void BCLogger::log(LogType type, LogTag tag, const char* str) {
 			f.print(timeStr);
 			f.print(": ");
 			f.println(str);
+			ofDirty[(tag == TAG_RAW_NMEA) ? OF_NMEA : OF_DEBUG] = true;
 			xSemaphoreGive(xPrintMutex);
 		} else {
 			printf("%d: !!!!! File Log output blocked !!!!!", millis());
@@ -629,7 +726,7 @@ void BCLogger::nowEpoch(time_t& sec, uint16_t& ms) {
 }
 
 void BCLogger::appendDataLog(float speed, float temp, float gradient, float distance, float height, uint8_t hr, uint8_t cadence, const SGpsFix& gps,
-                             float gradBaro, float gradImu, uint8_t roadClass) {
+                             float gradBaro, float gradImu, uint8_t roadClass, bool speedFromGps) {
 	LogRec::Data b = {};
 	nowEpoch(b.timestamp, b.timestampMs);
 	b.speed = speed;
@@ -652,6 +749,7 @@ void BCLogger::appendDataLog(float speed, float temp, float gradient, float dist
 #endif
 	// A TrailBridge test ride (any build): position and/or the GPS speed are made up
 	if (gps.simFlags) b.gpsFlags |= LogRec::LOG_SIMULATED;
+	if (speedFromGps) b.gpsFlags |= LogRec::LOG_SPEED_GPS;
 	b.gpsLatitudeE7 = gps.latitudeE7;
 	b.gpsLongitudeE7 = gps.longitudeE7;
 	b.gpsAltitudeM = gps.altitudeM;
@@ -686,12 +784,14 @@ bool BCLogger::enqueueRecord(const void* rec64) {
 void BCLogger::writeRecord(const uint8_t* rec) {
 	if (!fdata) {
 		if (++recordsDropped == 1) log(Log_Warn, TAG_SD, "Data file not open - binary records are dropped");
+		if (!file_data.isEmpty()) ofDirty[OF_DATA] = true;	// checkOpenFiles() tries to reopen it
 		return;
 	}
 	// xPrintMutex serialises this logger's SD access (log() writes fdebug/fnmea under it from
 	// any task). A short/failed write (SD full, card pulled mid-ride) is surfaced, not silently lost.
 	if (xSemaphoreTake(xPrintMutex, static_cast<TickType_t>(100 / portTICK_PERIOD_MS)) == pdTRUE) {
 		size_t written = fdata.write(rec, LogRec::RECORD_SIZE);
+		ofDirty[OF_DATA] = true;
 		xSemaphoreGive(xPrintMutex);
 		if (written != LogRec::RECORD_SIZE) {
 			recordsDropped++;

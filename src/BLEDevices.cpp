@@ -389,6 +389,7 @@ void BLEDevices::updateDisconnectedDev(const EDevType dt) {
 		ui.updateNavi(String(), 0, NAV_MANEUVER_NONE);		// hide stale directions once the phone disconnects
 		ui.updateLanes(nullptr, 0, 0, nullptr, 0, 0);
 		gpsFix = SGpsFix();		// GPS-Positions-Service shares this connection, so it's gone too
+		stats.onGpsGone();
 		climb.onRouteGone();	// ... and so is the elevation profile
 		routeMon.onRouteGone();	// ... and the route overview
 #ifdef BC_SIM
@@ -1068,6 +1069,7 @@ void BLEDevices::handleGpsData(const uint8_t* pData, size_t length) {
 	case GPS_MSG_POSITION_NONE:
 		bclog.log(BCLogger::Log_Info, BCLogger::TAG_BLE, "📍 No GPS fix (GPS off, permission missing, or no reception yet)");
 		gpsFix = SGpsFix();
+		stats.onGpsFix(gpsFix);		// not usable: in GPS mode the speed is lost after a while
 #ifdef BC_SIM
 		sim.endTrailBridgeFeed();
 #endif
@@ -1143,6 +1145,7 @@ void BLEDevices::handleGpsData(const uint8_t* pData, size_t length) {
 
 		gpsFix = fix;
 		gpsFixReceivedMillis = millis();
+		stats.onGpsFix(fix);		// GPS speed while the wheel sensor is out (SpeedSource.h)
 		// Both values come from this frame, so their sum is the phone's time at sending.
 		if (fix.hasUtcTime) ClockSync::offerGpsTime(fix.utcTimeMs + fix.fixAgeMs);
 #ifdef BC_SIM

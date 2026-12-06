@@ -39,6 +39,22 @@ void ui_RimRidgeUpdateSpeed(float speed) {
 	}
 }
 
+void ui_RimRidgeSetSpeedFromGps(bool gps) {
+	// Brighter than the design system's ZONE_ORANGE (#CE8A4C), which is hard to tell from the
+	// brass ring at a glance (Ian: "mehr orange"). The normal colour is whatever the EEZ export
+	// gave each label (the screens differ), so it is read before the first change and put back.
+	static const lv_color_t ORANGE = lv_color_hex(0xF08A3C);
+	lv_obj_t* const labels[] = {objects.rr_speed_val, objects.rrnav_speed_val, objects.rq_speed_val, objects.rrclimb_speed_val};
+	static lv_color_t normal[sizeof(labels) / sizeof(labels[0])];
+	static bool saved = false;
+	for (size_t i = 0; i < sizeof(labels) / sizeof(labels[0]); i++) {
+		if (!labels[i]) continue;
+		if (!saved) normal[i] = lv_obj_get_style_text_color(labels[i], LV_PART_MAIN);
+		lv_obj_set_style_text_color(labels[i], gps ? ORANGE : normal[i], LV_PART_MAIN | LV_STATE_DEFAULT);
+	}
+	saved = true;
+}
+
 void ui_RimRidgeUpdateCadence(int16_t cadence) {
 	lv_label_set_text_fmt(objects.rr_cadence_val, (cadence >= 0) ? "%d" : "-/-", cadence);
 }

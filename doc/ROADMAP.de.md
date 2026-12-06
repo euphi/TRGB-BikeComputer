@@ -23,6 +23,8 @@ kommt. Hilfe ist willkommen, besonders an den markierten Stellen.
 | Höhenkalibrierung ([Doku](HEIGHT.md)) | Presets, manuelle Eingabe und Webseite am Gerät getestet; die GPS-Taste zeigt die GPS-Höhe des Handys an; das Kalibrieren damit wurde noch nicht ausprobiert |
 | Fortschrittsanzeige beim Firmware-Update (Füllstand von unten) | am Gerät zu sehen; das Bild verschiebt sich und fällt aus, solange der Flash geschrieben wird -- eine Eigenschaft der Hardware ([Fallstricke](PITFALLS.md)) |
 | Forumslader-Variante | baut, selten getestet; ihr Screen ist der letzte aus der alten SquareLine-Oberfläche |
+| SD-Log nach einem Schreibfehler (fester DMA-Puffer, Wiederöffnen, rotes Symbol, [Fallstricke](PITFALLS.md)) | neu (06.12.2026) nach einer Fahrt ohne Datenlog: DMA-Puffer und Wiederöffnen (`sim sdfail`) am Gerät getestet; das rote Symbol bei dauerhaftem Fehler nur gebaut, nicht provoziert; noch nicht gefahren |
+| GPS-Geschwindigkeit bei ausgefallenem Radsensor (Zahl orange) | neu (06.12.2026): Host-Test, am Gerät mit dem Simulator-Build (`sim gps`: Umschalten, Strecke mit GPS-Geschwindigkeit, zurück zum Rad ohne Doppelzählung, GPS weg); noch nicht mit echtem GPS gefahren |
 
 ## Bekannte Fehler
 
@@ -30,11 +32,11 @@ Offen, zu beheben.
 
 - **Absturz beim Losfahren mit Heim-WLAN** (24.10.2026): WLAN noch verbunden und vier
   BLE-Gegenstellen gleichzeitig im Aufbau -- danach kam nichts mehr auf die SD-Karte (letzte
-  `MEM`-Zeile: intern 12,5 KB frei, DMA 4,9 KB), etwa 12 Minuten später ein Panic. Vermutet:
-  DMA-Heap zu knapp, SD-Schreibfehler, später Speicher aus. Ohne WLAN lief die Fahrt stabil;
-  WLAN + vier Gegenstellen liefen am 22.11.2026 ohne Absturz, am tiefsten Punkt 4172 Byte
-  interner Heap frei. Vorschlag: die Zähler der Schreibfehler über einen Reset retten (RTC-RAM oder NVS), weil das
-  SD-Log genau in diesem Fall nichts mehr aufnimmt.
+  `MEM`-Zeile: intern 12,5 KB frei, DMA 4,9 KB), etwa 12 Minuten später ein Panic. Der
+  SD-Teil ist seit 06.12.2026 erklärt und behoben (auf dieser Fahrt passierte dasselbe:
+  SD-Schreibfehler mangels DMA-Speicher, die FatFS je Datei festhält, siehe
+  [Fallstricke](PITFALLS.md)). Offen bleibt der Panic (Speicher aus?). Vorschlag: die Zähler der
+  Schreibfehler über einen Reset retten (RTC-RAM oder NVS).
 - **Die Kategorie eines Anstiegs kann im rollenden Profil wieder fallen**: Sie wird aus dem
   steilen Kern im aktuellen Fenster berechnet; ist der Fahrer am Kern vorbei, kann sie
   sinken. Sie sollte je Anstieg (ID) festgehalten werden.

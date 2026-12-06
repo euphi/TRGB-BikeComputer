@@ -27,6 +27,8 @@ extern "C" {
 #endif
 
 void ui_RimRidgeUpdateSpeed(float speed);
+// Speed from GPS (wheel sensor out): the speed number turns orange on every screen that shows it
+void ui_RimRidgeSetSpeedFromGps(bool gps);
 void ui_RimRidgeUpdateCadence(int16_t cadence);
 void ui_RimRidgeUpdateHR(int16_t hr);
 void ui_RimRidgeUpdateGrad(float grad, float height);

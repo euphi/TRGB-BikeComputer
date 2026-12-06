@@ -107,6 +107,11 @@ sim 25 - -        nur Speed-Sensor
 sim 0             stehen (Sensoren bleiben verbunden)
 sim stop          Sensoren aus
 sim               Status
+sim gps 22        jede Sekunde ein echter (nicht simulierter) GPS-Fix mit 22 km/h, wie ihn
+                  TrailBridge schickt -- mit "sim stop" übernimmt die GPS-Geschwindigkeit (Zahl orange)
+sim gps off       GPS-Fixes aus (wie eine Trennung von TrailBridge)
+sim sdfail [n]    das Datenlog gilt in den nächsten n Prüfungen (je 5 s, Standard 1) als hängend: testet
+                  das Wiederöffnen in BCLogger::checkOpenFiles(); n > 6 dauert länger als STALL_MS = rotes Symbol + Meldung
 ```
 
 ### Web: `/debug/sim` (auch im Debug-Menü)
@@ -116,7 +121,8 @@ Manuelle Eingabe, Sensoren aus, Live-Statistik (Start/Trip/Tour aus
 im Vordergrund lassen, Hintergrund-Tabs werden gedrosselt.
 
 Direkt: `/debug/sim/set?speed=25&cad=85&hr=140` (`cad`/`hr` leer oder `-` =
-aus), `/debug/sim/stop`, `/debug/sim.json`.
+aus), `/debug/sim/stop`, `/debug/sim.json`, `/debug/sim/gps?kmh=22` (ohne `kmh`: aus),
+`/debug/sim/sdfail?n=10` -- die letzten beiden für Tests am Rad, wo keine serielle Konsole hängt.
 
 ### GPX abspielen vom Rechner: `bikelog sim`
 

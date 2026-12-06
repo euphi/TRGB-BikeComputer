@@ -86,6 +86,24 @@ void Distance::fill(StatsStore::Blob& blob) const {
 void Distance::updateRevs(uint32_t revs, uint16_t timestamp) {
 	bclog.logf(BCLogger::Log_Debug, BCLogger::TAG_STAT, "%d revs at %d ticks", revs, timestamp);
 
+	// Speed source first: this notification may bring the wheel back from GPS (SpeedSource.h).
+	stats.noteWheelSample();
+	if (externalSinceRevs || stats.isSpeedFromGps()) {
+		// GPS counted the distance since the last notification (or still does): the sensor's
+		// revs in between either were not counted by it (empty battery) or would count twice.
+		// Its current count becomes the base -- no distance, no speed from this one.
+		for (uint_fast8_t j = 0; j <= Statistics::SUM_ESP_START; j++) {
+			distanceFromNVS[j] = curTotalDistance[j];
+			revsFromNVS[j] = revs;
+			revsKnown[j] = true;
+		}
+		lastRevs = revs;
+		lastTimestamp = timestamp;
+		revsInitialized = true;
+		externalSinceRevs = stats.isSpeedFromGps();	// still on GPS: the next one rebases as well
+		return;
+	}
+
 	/* Distance vs. time: every revolution counts as distance, but only revolutions received
 	 * while the sensor is connected have ride time to go with them (Statistics::cycle() counts
 	 * no time in DS_NO_CONN). Revolutions made while the BC was off or the sensor disconnected
@@ -174,12 +192,23 @@ void Distance::updateRevs(uint32_t revs, uint16_t timestamp) {
 	lastRevs = revs;
 }
 
+void Distance::addExternalDistance(float m) {
+	if (!(m > 0)) return;		// also NAN
+	for (uint_fast8_t j = 0; j <= Statistics::SUM_ESP_START; j++) {
+		distanceFromNVS[j] += m;	// the base moves, so base + (revs - baseRevs) * wheel_c stays consistent
+		curTotalDistance[j] += m;
+	}
+	externalSinceRevs = true;
+	stats.checkDistance(curTotalDistance[Statistics::SUM_ESP_START]);
+	stats.addDistanceDelta(m);
+}
+
 #ifdef BC_FL_SUPPORT
 void Distance::updateRevsFL(uint32_t revs, float pulses_per_s) {
 	updateRevs(revs, 0);
 	float newSpeed = pulses_per_s * wheel_c * 3.6;
 	bclog.logf(BCLogger::Log_Debug, BCLogger::TAG_STAT, "New speed from FL %.2f", newSpeed);
-	stats.addSpeed(newSpeed);
+	if (!stats.isSpeedFromGps()) stats.addSpeed(newSpeed);
 }
 #endif
 

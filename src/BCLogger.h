@@ -68,6 +68,30 @@ private:
 	void checkClockStep();
 	bool isActiveSessionFile(const String& path) const;
 
+	// The three files that stay open for the whole session. One failed sector write (SDMMC
+	// could not get its DMA bounce buffer, card hiccup) sets FatFS' per-file error, after which
+	// every write to that FIL fails until it is closed -- and newlib drops the buffered data on
+	// a failed flush, so write() never reports it. Ride 2026-12-06: D_ and L_ stopped after
+	// minutes, the snippet file (reopened per snippet) went on. checkOpenFiles() therefore
+	// compares the size on the card after each flush and reopens a file that did not grow.
+	enum OpenFile : uint8_t {OF_DEBUG = 0, OF_NMEA, OF_DATA, OF_COUNT};
+	bool ofDirty[OF_COUNT] = {};			// written (or tried to) since the last check -- under xPrintMutex
+	uint32_t ofSize[OF_COUNT] = {};			// size on the card at the last check
+	std::atomic<uint32_t> sdReopens{0};
+	// millis() of the first failed check of the data file in a row, 0 = the last check was fine.
+	// Only failures that were seen count: while FlusherTask itself does not run (it stands
+	// during an OTA upload) nothing is judged.
+	std::atomic<uint32_t> dataBadSinceMs{0};
+	bool sdMissing = false;
+	void checkOpenFiles();					// FlusherTask: flush, check growth, reopen
+#ifdef BC_SIM
+	std::atomic<uint8_t> simStuckCycles{0};
+public:
+	// "sim sdfail [n]": the data file counts as stuck in the next n checks (5 s each)
+	void simForceReopen(uint8_t cycles = 1) {simStuckCycles = cycles;}
+private:
+#endif
+
 	// Session rotation, see rotateSession(): FlusherTask carries out the request.
 	std::atomic<bool> rotateRequested{false};
 	uint32_t recordsAtSessionStart = 0;
@@ -138,7 +162,7 @@ public:
 	// gradient is the value shown on the display; gradBaro/gradImu are the two sources behind
 	// it (NAN if unavailable), roadClass the latest road-quality class (0 = not rated).
 	void appendDataLog(const float speed, const float temp, const float gradient, const float distance, const float height, const uint8_t hr, const uint8_t cadence, const SGpsFix& gps,
-	                   const float gradBaro = NAN, const float gradImu = NAN, const uint8_t roadClass = 0);
+	                   const float gradBaro = NAN, const float gradImu = NAN, const uint8_t roadClass = 0, const bool speedFromGps = false);
 	// Queue one complete 64-byte record (LogRecords.h) for the data file. Non-blocking: safe
 	// from any task; returns false (and counts it) if the queue is full.
 	template <class T> bool appendRecord(const T& rec) {
@@ -148,6 +172,12 @@ public:
 	bool enqueueRecord(const void* rec64);
 	uint32_t getRecordsDropped() const {return recordsDropped;}
 	uint32_t getRecordsWritten() const {return recordsWritten;}
+	// Is the ride being recorded? STALLED: every check of the data file for STALL_MS found it
+	// not growing although records were written, and reopening it did not help (card gone or full).
+	enum class LogHealth : uint8_t {OK, NO_CARD, STALLED};
+	static constexpr uint32_t STALL_MS = 30000;
+	LogHealth getLogHealth() const;
+	uint32_t getSdReopens() const {return sdReopens;}
 	// Fills timestamp (s) and timestampMs from the system clock
 	static void nowEpoch(time_t& sec, uint16_t& ms);
 

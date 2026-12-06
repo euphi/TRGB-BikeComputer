@@ -351,6 +351,10 @@ braucht das Muster
 - Regel: jeder LVGL-Aufruf außerhalb von `lv_timer_handler()` braucht den Mutex, auch im
   UI-Task. Der Core-Dump enthält nur Stacks; die Fläche steht in `sub_area` im Frame von
   `refr_area`.
+- Dieselbe Regel, anderes Symptom: `UIFacade::showMsgBox()` rief LVGL ohne den Mutex auf, aus
+  `Statistics::cycle()` (esp_timer-Task, Abschalt-Countdown). Die erste Meldung „Fahrt wird nicht
+  aufgezeichnet" (06.12.2026, Simulator-Build) endete in einem Panic in `lv_obj_update_layout()` auf
+  freigegebenem Speicher (`0xbaad...`), UI-Task. Behoben in `showMsgBox()`/`updateMsgBox()`.
 
 ## Struct-Layouts: `time_t` ist 8 Byte
 
@@ -500,6 +504,34 @@ beschädigtes Dateisystem, kein Fehlercode. Die Dateien der laufenden Sitzung in
 Cleanup lassen sie deshalb aus (`isActiveSessionFile()`), ebenso alles in `CUR/`,
 solange der Finalizer (`LogSessions`) läuft. Neue Wege, Dateien zu löschen oder
 zu verschieben, brauchen dieselbe Prüfung.
+
+## SD-Karte: ein fehlgeschlagener Schreibvorgang legt eine offene Datei dauerhaft lahm
+
+Fahrt am 06.12.2026: Debug- und Datenlog blieben nach wenigen Minuten stehen, die
+Stoß-Ausschnitte liefen 2,5 h weiter. Drei Dinge kamen zusammen:
+
+- Die FatFS-Sektorpuffer liegen im PSRAM (`CONFIG_FATFS_PER_FILE_CACHE`,
+  `CONFIG_FATFS_ALLOC_PREFER_EXTRAM`), das die SDMMC-DMA nicht lesen kann. Der Treiber holte
+  sich deshalb für jeden Sektor einen Zwischenpuffer aus internem DMA-RAM (`allocate_dma_buf()`
+  in `sdmmc_cmd.c`), und der ging bei drei BLE-Verbindungen, WLAN und ein paar HTTP-Abfragen aus
+  (Tiefstwert 3,7 KB). Derselbe Engpass wie im September (3cb6293).
+- FatFS merkt sich einen fehlgeschlagenen Schreibvorgang im Dateiobjekt (`fp->err`, `ABORT()`
+  in `ff.c`): Jeder weitere Schreibvorgang auf diese Datei scheitert, bis sie geschlossen wird.
+  Neu geöffnete Dateien gehen -- deshalb überlebte die Ausschnitt-Datei, die je Ausschnitt neu
+  geöffnet wird.
+- newlib verwirft die gepufferten Daten bei einem fehlgeschlagenen `fflush()`, und der
+  FlusherTask leert alle 5 s; `File::write()` schreibt also immer nur in den Puffer und meldet
+  nie etwas.
+
+Seitdem gibt `BCLogger::setup()` dem Treiber einen festen Puffer
+(`card->host.dma_aligned_buffer`, ein Sektor, Logzeile `SD DMA buffer reserved`), sodass er
+während einer Übertragung nie reserviert, und `BCLogger::checkOpenFiles()` vergleicht nach dem
+Leeren die Größe jeder Datei auf der Karte und öffnet eine neu, in die geschrieben wurde, die aber
+nicht gewachsen ist (`SD write failed on ... - file reopened`). Hilft auch das
+`BCLogger::STALL_MS` lang nicht, wird das Fahrzustands-Symbol rot und eine Meldung sagt, dass die
+Fahrt nicht aufgezeichnet wird. Test ohne echten Fehler: `sim sdfail` (Simulator-Build).
+Regeln: keine lange offene Datei ohne eine solche Prüfung, und den DMA-Puffer nicht wegnehmen
+(`dma_aligned_buffer` muss von `heap_caps_malloc()` kommen, der Treiber liest seine Größe).
 
 ## I²C: `Wire` nur unter `I2CBus::Guard`
 

@@ -322,6 +322,10 @@ recursive; a second `xSemaphoreTake` from the same task runs into the timeout. E
 - Rule: every LVGL call outside `lv_timer_handler()` needs the mutex, also in the UI
   task. The core dump only contains stacks; the area is in `sub_area` in the frame of
   `refr_area`.
+- Same rule, other symptom: `UIFacade::showMsgBox()` called LVGL without the mutex, from
+  `Statistics::cycle()` (esp_timer task, auto-off countdown). The first "ride is not recorded"
+  box (2026-12-06, simulator build) ended in a panic in `lv_obj_update_layout()` on freed
+  memory (`0xbaad...`), UI task. Fixed in `showMsgBox()`/`updateMsgBox()`.
 
 ## Struct layouts: `time_t` is 8 bytes
 
@@ -461,6 +465,31 @@ code. The files of the running session in `/BIKECOMP/CUR/` are open for the whol
 `BCLogger::deleteFile()` and the cleanup therefore skip them (`isActiveSessionFile()`),
 as well as everything in `CUR/` while the finalizer (`LogSessions`) is running. New ways
 of deleting or moving files need the same check.
+
+## SD card: one failed write kills an open file for good
+
+Ride 2026-12-06: the debug and data logs stopped after a few minutes, the shock snippets
+went on for 2.5 h. Three things together:
+
+- The FatFS sector buffers live in PSRAM (`CONFIG_FATFS_PER_FILE_CACHE`,
+  `CONFIG_FATFS_ALLOC_PREFER_EXTRAM`), which the SDMMC DMA cannot read. So the driver
+  allocated a bounce buffer from internal DMA RAM for every sector (`allocate_dma_buf()` in
+  `sdmmc_cmd.c`), and with three BLE links, WiFi and a few HTTP requests that ran out (lowest
+  point 3.7 KB). The same starvation as in September (3cb6293).
+- FatFS remembers a failed write in the file object (`fp->err`, `ABORT()` in `ff.c`): every
+  later write to that file fails until it is closed. Files opened anew are fine -- which is
+  why the snippet file, reopened per snippet, survived.
+- newlib drops the buffered data on a failed `fflush()`, and the FlusherTask flushes every
+  5 s, so `File::write()` only ever writes into the buffer and never reports anything.
+
+Since then `BCLogger::setup()` gives the driver a fixed buffer (`card->host.dma_aligned_buffer`,
+one sector, log line `SD DMA buffer reserved`), so it never allocates during a transfer, and
+`BCLogger::checkOpenFiles()` compares each file's size on the card after the flush and reopens
+one that was written to but did not grow (`SD write failed on ... - file reopened`). Does that
+not help either for `BCLogger::STALL_MS`, the driving-state icon turns red and a message box
+says the ride is not recorded. Test without a fault: `sim sdfail` (simulator build).
+Rules: no file that stays open for long without such a check, and don't take the DMA buffer
+away (`dma_aligned_buffer` must come from `heap_caps_malloc()`, the driver reads its size).
 
 ## I²C: `Wire` only under `I2CBus::Guard`
 

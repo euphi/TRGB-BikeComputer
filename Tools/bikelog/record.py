@@ -45,6 +45,9 @@ LOG_GPS_HAS_ALTITUDE = 0x02
 LOG_GPS_HAS_SPEED = 0x04
 LOG_GPS_HAS_BEARING = 0x08
 LOG_GPS_HAS_ACCURACY = 0x10
+# Speed and distance of this record come from TrailBridge's GPS speed: the wheel sensor was out
+# (src/SpeedSource.h, since 2026-12-06). 0 in older files.
+LOG_SPEED_GPS = 0x20
 # Not GPS, shares the byte: speed/cadence/HR came from the sensor simulator
 # (simulator build, src/SimSensors.h). 0 in older files.
 LOG_SIMULATED = 0x80
@@ -216,6 +219,11 @@ class Record:
     def simulated(self) -> bool:
         """Speed/cadence/HR from the sensor simulator, not from a ride."""
         return bool(self.gps_flags & LOG_SIMULATED)
+
+    @property
+    def speed_from_gps(self) -> bool:
+        """Speed and distance from the GPS speed, the wheel sensor was out."""
+        return bool(self.gps_flags & LOG_SPEED_GPS)
 
     @property
     def latitude(self) -> float:

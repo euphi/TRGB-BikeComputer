@@ -90,6 +90,7 @@ enum GpsFlags : uint8_t {
 	LOG_GPS_HAS_SPEED    = 0x04,
 	LOG_GPS_HAS_BEARING  = 0x08,
 	LOG_GPS_HAS_ACCURACY = 0x10,
+	LOG_SPEED_GPS        = 0x20,	// speed and distance of this record come from the GPS speed: the wheel sensor was out (src/SpeedSource.h); 0 in older files
 	LOG_SIMULATED        = 0x80,
 };
 

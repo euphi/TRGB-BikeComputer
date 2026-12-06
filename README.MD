@@ -61,6 +61,8 @@ clock, driving state, status icons for WiFi, GPS fix and battery.
   sensors are paired once and locked to their address
 - The phone's GPS position (through TrailBridge) for the ride log, and its time for the
   clock when there is no WiFi
+- GPS speed as a stand-in: when the wheel sensor drops out (empty battery) while the bike
+  moves, speed and distance come from TrailBridge's GPS speed, the speed number turns orange
 - BME280: barometric altitude and gradient, temperature
   ([height calibration](doc/HEIGHT.md))
 - BMI160 IMU sensor to record the [road quality](doc/ROADQUALITY.md)
@@ -73,7 +75,8 @@ sensor), height calibration, IMU calibration, restart and power off.
 
 **Logging**
 - Binary ride log on SD card in dated folders: ride data every 5 s incl. GPS position
-  and ride states
+  and ride states. A file that stops being written is reopened by itself; if that does not
+  help either, the driving-state icon turns red and a message says the ride is not recorded
 - Debug log and raw Forumslader log (replayable on the device)
 - Python [tools](doc/TOOLS.md) to convert logs to CSV and GPX, and a
   [service](doc/LOGSERVICE.md) that fetches the sessions when the bike

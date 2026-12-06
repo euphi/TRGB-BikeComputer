@@ -209,9 +209,9 @@ void Statistics::dataStore() {
 	height = sensors.getHeight();
 	ui.updateHeight(height);
 	bclog.appendDataLog(speed, sensors.getTemp(), gradient, distHandler.getDistance(), height, hr, cadence, gpsFix,
-	                    gradientBaro, sensors.getImuGradient(), sensors.getRoadClass());
+	                    gradientBaro, sensors.getImuGradient(), sensors.getRoadClass(), speedFromGps);
 #else
-	bclog.appendDataLog(speed, tempC, gradient, distHandler.getDistance(), height, hr, cadence, gpsFix);
+	bclog.appendDataLog(speed, tempC, gradient, distHandler.getDistance(), height, hr, cadence, gpsFix, NAN, NAN, 0, speedFromGps);
 #endif
 	updateGpsFixIcon(gpsFix);
 }
@@ -443,6 +443,11 @@ void Statistics::handlePauseButtonHold() {
 }
 
 void Statistics::setConnected(bool connected) {
+	wheelConnected = connected;
+	speedSel.wheelConnected(connected);
+	// GPS carries speed and drive state while the wheel is out; the wheel takes over again
+	// through its notifications (noteWheelSample()), not through its connect.
+	if (speedFromGps) return;
 	if (connected && (curDriveState == DS_NO_CONN)) {
 		// Always resume as a fresh stop: there's no speed yet, and the state from before the
 		// disconnect (possibly "moving" an hour ago) would count time as moving until the first
@@ -455,6 +460,62 @@ void Statistics::setConnected(bool connected) {
 		bclog.log(BCLogger::Log_Info, BCLogger::TAG_STAT, "Disconnected from speed sensor - stop time counters");
 		setCurDriveState(DS_NO_CONN);
 	}
+}
+
+// ******************** Speed source: wheel sensor or GPS (SpeedSource.h) ********************
+
+void Statistics::onGpsFix(const SGpsFix& f) {
+	SpeedSource::Fix fix;
+	fix.valid = f.valid;
+	fix.hasSpeed = f.hasSpeed;
+	fix.speedCms = f.speedCms;
+	fix.fixAgeMs = f.fixAgeMs;
+	fix.hasAccuracy = f.hasAccuracy;
+	fix.accuracyMX10 = f.accuracyMX10;
+	fix.simulatedPosition = (f.simFlags & GPS_SIM_POSITION) != 0;
+	applySpeedUpdate(speedSel.gps(millis(), fix));
+}
+
+void Statistics::onGpsGone() {
+	applySpeedUpdate(speedSel.gpsGone());
+}
+
+void Statistics::noteWheelSample() {
+	wheelConnected = true;		// a notification is proof; setConnected(true) is skipped in GPS mode
+	applySpeedUpdate(speedSel.wheelSample(millis()));
+}
+
+void Statistics::applySpeedUpdate(const SpeedSource::Update& u) {
+	switch (u.event) {
+	case SpeedSource::Event::TO_GPS:
+		speedFromGps = true;
+		ui.updateSpeedSource(true);
+		bclog.logf(BCLogger::Log_Warn, BCLogger::TAG_STAT, "🛰️ Speed from GPS: wheel sensor %s, GPS says %.1f km/h",
+		           wheelConnected ? "silent" : "not connected", u.kmh);
+		if (curDriveState == DS_NO_CONN) setCurDriveState(DS_STOP);	// as on a sensor connect; the speed below picks the moving state
+		break;
+	case SpeedSource::Event::WHEEL_BACK:
+		speedFromGps = false;
+		ui.updateSpeedSource(false);
+		bclog.log(BCLogger::Log_Info, BCLogger::TAG_STAT, "Speed from the wheel sensor again");
+		return;		// its samples take over from here
+	case SpeedSource::Event::GPS_LOST:
+		speedFromGps = false;
+		ui.updateSpeedSource(false);
+		bclog.logf(BCLogger::Log_Warn, BCLogger::TAG_STAT, "🛰️ GPS speed lost, wheel sensor %s", wheelConnected ? "connected but silent" : "not connected");
+		if (wheelConnected) {
+			addSpeed(0.0f);			// a silent wheel normally means standing; NAN would keep a moving state
+		} else {
+			addSpeed(NAN);
+			setCurDriveState(DS_NO_CONN);
+		}
+		return;
+	case SpeedSource::Event::NONE:
+		break;
+	}
+	if (!speedFromGps) return;
+	if (u.distM > 0) distHandler.addExternalDistance(u.distM);
+	if (u.apply) addSpeed(u.kmh);
 }
 
 void Statistics::updateStateIcon() {
@@ -487,6 +548,20 @@ void Statistics::updateStateIcon() {
 				}
 
 			}
+		}
+	}
+	// Ride not being recorded (no SD card, or the data file stopped growing and reopening it did
+	// not help): red icon on every ride screen, and once a message.
+	const BCLogger::LogHealth lh = bclog.getLogHealth();
+	if (lh != BCLogger::LogHealth::OK) color = UIFacade::UI_ColorCrit;
+	if (lh != logHealthShown) {
+		logHealthShown = lh;
+		if (lh != BCLogger::LogHealth::OK) {
+			const char* msg = (lh == BCLogger::LogHealth::NO_CARD) ? "No SD card -\nride is not recorded" : "SD card write error -\nride is not recorded";
+			bclog.logf(BCLogger::Log_Error, BCLogger::TAG_SD, "%s (%lu reopen(s))", msg, (unsigned long)bclog.getSdReopens());
+			if (!shutdownMsg) ui.showMsgBox(String(msg), [](bool) {});
+		} else {
+			bclog.log(BCLogger::Log_Info, BCLogger::TAG_SD, "Data log is written again");
 		}
 	}
 	ui.updateStateIcon(curDriveState, color, rideMode);
