@@ -119,7 +119,8 @@ vergessen), Höhenkalibrierung, IMU-Kalibrierung, Neustart und Ausschalten.
   Start und bis zum Ziel); eine Strecke lässt sich TrailBridge anbieten, die App holt sie
   selbst ab
 - Eine Karte, wo du schon gefahren bist, zum Planen (auch als Overlay in BRouter-Web):
-  besuchte Kacheln auf Zoom 14 mit Cluster und Max Square, Squadrats auf Zoom 17, Kacheln,
+  besuchte Kacheln auf Zoom 14 mit Cluster und Max Square (und wie viele Kacheln für die nächstgrößeren
+  Quadrate fehlen, die sich anzeigen lassen), Squadrats auf Zoom 17, Kacheln,
   die beim Herauszoomen mitwachsen, und eine Heatmap aller Fahrten, alles auch für einen wählbaren Zeitraum,
   die Kacheln auch nach gefahrenen Kilometern gefärbt; aus den
   Fahrten des Fahrradcomputers, hochgeladenen GPX, einem

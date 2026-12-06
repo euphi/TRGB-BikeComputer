@@ -14,6 +14,8 @@ a gap in the recording (tunnel, train, GPS lost) and fills nothing.
   cluster tile   visited, and so are its four neighbours
   max cluster    the largest 4-connected group of cluster tiles
   max square     the largest square of visited tiles
+  next squares   for the sizes above it, the square that is missing the fewest tiles
+                 (best_window()), drawn by square_tile()
 
 At a coarser zoom a tile is visited if one of its zoom 17 tiles is (parent_tiles()): the
 layer whose grid is always the map tile on the screen needs nothing else.
@@ -324,6 +326,62 @@ def max_square(tiles: set[tuple[int, int]]) -> tuple[int, int, int]:
     return best
 
 
+#: how many sizes above the max square are worked out and can be drawn
+SQUARE_AHEAD = 3
+#: edge of the blocks best_window() bounds the search with
+SQUARE_BLOCK = 4
+
+
+def best_window(tiles: set[tuple[int, int]], size: int) -> tuple[int, int, int] | None:
+    """(visited, x, y) of the size x size window holding the most visited tiles, (x, y) its top
+    left tile; of equally good ones the first in row order. None without tiles.
+
+    Branch and bound over blocks of SQUARE_BLOCK tiles: all windows whose top left lies in one
+    block can hold no more than the tiles of the blocks they touch, so the blocks are tried
+    best bound first and the search ends when the next one cannot beat (or tie) the best window
+    found. Zoom 17 with 35 000 tiles needs a few dozen blocks, not every window."""
+    if size < 1 or not tiles:
+        return None
+    g = SQUARE_BLOCK
+    span = (g + size - 2) // g + 1                  # blocks a window with its top left in a block touches
+    blocks: dict[tuple[int, int], list[tuple[int, int]]] = {}
+    for t in tiles:
+        blocks.setdefault((t[0] // g, t[1] // g), []).append(t)
+    bound: dict[tuple[int, int], int] = {}
+    for (cx, cy), inside in blocks.items():
+        n = len(inside)
+        for bx in range(cx - span + 1, cx + 1):
+            for by in range(cy - span + 1, cy + 1):
+                bound[(bx, by)] = bound.get((bx, by), 0) + n
+    mask = (1 << size) - 1
+    best: tuple[int, int, int] | None = None        # (visited, -y, -x): the larger the better
+    for (bx, by), upper in sorted(bound.items(), key=lambda kv: (-kv[1], kv[0][1], kv[0][0])):
+        if best is not None and upper < best[0]:
+            break
+        x0, y0 = bx * g, by * g
+        rows = [0] * (span * g)
+        for i in range(span):
+            for j in range(span):
+                for x, y in blocks.get((bx + i, by + j), ()):
+                    rows[y - y0] |= 1 << (x - x0)
+        for dy in range(g):
+            for dx in range(g):
+                n = sum((r >> dx & mask).bit_count() for r in rows[dy:dy + size])
+                cand = (n, -(y0 + dy), -(x0 + dx))
+                if best is None or cand > best:
+                    best = cand
+    return None if best is None else (best[0], -best[2], -best[1])
+
+
+@dataclass
+class Window:
+    """A square of tiles to complete: top left (x, y), edge in tiles, the tiles still missing."""
+    x: int
+    y: int
+    size: int
+    missing: tuple[tuple[int, int], ...]
+
+
 @dataclass
 class TileStats:
     zoom: int
@@ -333,16 +391,42 @@ class TileStats:
     square: tuple[int, int, int]
     #: tiles grouped by (x >> 5, y >> 5), so a map tile looks only at the tiles near it
     buckets: dict[tuple[int, int], list[tuple[int, int]]] = field(default_factory=dict)
+    #: next_square() results by size, worked out on first use
+    windows: dict[int, Window | None] = field(default_factory=dict, repr=False)
+
+    def bounds(self, x: int, y: int, size: int) -> list[float]:
+        """[south, west, north, east] of a square of tiles."""
+        n = 2 ** self.zoom
+        north, west = unmercator(x / n, y / n)
+        south, east = unmercator((x + size) / n, (y + size) / n)
+        return [round(south, 6), round(west, 6), round(north, 6), round(east, 6)]
+
+    def next_square(self, plus: int) -> Window | None:
+        """The square plus sizes above the max square that is missing the fewest tiles."""
+        size = self.square[2] + plus
+        if size not in self.windows:
+            found = best_window(self.tiles, size)
+            if found is None:
+                self.windows[size] = None
+            else:
+                _, x, y = found
+                self.windows[size] = Window(x, y, size, tuple(
+                    (tx, ty) for ty in range(y, y + size) for tx in range(x, x + size)
+                    if (tx, ty) not in self.tiles))
+        return self.windows[size]
 
     def as_dict(self) -> dict:
         x, y, s = self.square
         out = {"zoom": self.zoom, "tiles": len(self.tiles), "cluster": len(self.cluster),
                "max_cluster": len(self.max_cluster), "max_square": s}
         if s:
-            n = 2 ** self.zoom
-            north, west = unmercator(x / n, y / n)
-            south, east = unmercator((x + s) / n, (y + s) / n)
-            out["max_square_bounds"] = [round(south, 6), round(west, 6), round(north, 6), round(east, 6)]
+            out["max_square_bounds"] = self.bounds(x, y, s)
+        out["next_squares"] = []
+        for plus in range(1, SQUARE_AHEAD + 1):
+            w = self.next_square(plus)
+            if w:
+                out["next_squares"].append({"plus": plus, "size": w.size, "missing": len(w.missing),
+                                            "bounds": self.bounds(w.x, w.y, w.size)})
         return out
 
 
@@ -516,6 +600,49 @@ def visited_tile(stats: TileStats, z: int, tx: int, ty: int, faint: bool = False
     # the map's names must show through: thinner close in and in a layer that covers much
     share = 0.5 if z > stats.zoom and not faint else 0.65 if faint else 1.0
     return png(px, [(r, g, b, a if i == line else round(a * share)) for i, (r, g, b, a) in enumerate(palette)])
+
+
+# --- overlay: the squares still to complete -----------------------------------------------------
+
+#: per size above the max square (+1, +2, +3): the missing tiles (fill) and the frame, apart in hue
+SQUARE_PALETTES = [
+    [(0, 0, 0, 0), (255, 150, 0, 190), (230, 90, 0, 255)],         # +1 orange
+    [(0, 0, 0, 0), (235, 50, 140, 175), (180, 0, 90, 255)],        # +2 magenta
+    [(0, 0, 0, 0), (0, 170, 170, 175), (0, 100, 110, 255)],        # +3 teal
+]
+
+
+def square_tile(stats: TileStats, window: Window | None, z: int, tx: int, ty: int, plus: int = 1) -> bytes | None:
+    """The overlay tile (z, tx, ty) showing window: its missing tiles filled, a frame round it.
+    None = nothing of it in this tile."""
+    if window is None:
+        return None
+    scale = TILE_PX * 2.0 ** (z - stats.zoom)          # pixels per tile
+    ox, oy = tx * TILE_PX, ty * TILE_PX
+    x0 = int(math.floor(window.x * scale - ox))
+    y0 = int(math.floor(window.y * scale - oy))
+    x1 = int(math.floor((window.x + window.size) * scale - ox))
+    y1 = int(math.floor((window.y + window.size) * scale - oy))
+    if x1 < 0 or y1 < 0 or x0 >= TILE_PX or y0 >= TILE_PX:
+        return None
+    px = bytearray(TILE_PX * TILE_PX)
+    for x, y in window.missing:
+        bx0 = int(math.floor(x * scale - ox))
+        by0 = int(math.floor(y * scale - oy))
+        bx1 = int(math.floor((x + 1) * scale - ox))
+        by1 = int(math.floor((y + 1) * scale - oy))
+        bx1, by1 = max(bx1, bx0 + 1), max(by1, by0 + 1)
+        if scale >= 12:                 # a tile to find on the busy map: framed, the fill inside
+            _fill(px, bx0, by0, bx1, by1, 2)
+            _fill(px, bx0 + 3, by0 + 3, bx1 - 3, by1 - 3, 1)
+        else:
+            _fill(px, bx0, by0, bx1, by1, 2 if scale < 3 else 1)
+    w = 4 if scale >= 8 else 3
+    _fill(px, x0, y0, x1, y0 + w, 2)
+    _fill(px, x0, y1 - w, x1, y1, 2)
+    _fill(px, x0, y0, x0 + w, y1, 2)
+    _fill(px, x1 - w, y0, x1, y1, 2)
+    return png(px, SQUARE_PALETTES[(plus - 1) % len(SQUARE_PALETTES)])
 
 
 # --- overlay: heatmap -------------------------------------------------------------------------

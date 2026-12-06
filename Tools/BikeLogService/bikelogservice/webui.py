@@ -12,10 +12,11 @@ carries meaning (heart-rate zones, road classes, form).
 from __future__ import annotations
 
 import datetime
+import json
 import urllib.parse
 from html import escape
 
-from bikelog import report, testride
+from bikelog import explorer, report, testride
 
 from . import charts, timefilter
 from .routes import KINDS as ROUTE_KINDS, TAGS as ROUTE_TAGS
@@ -1542,8 +1543,14 @@ def bikes_page(registry, devices: list[str], per_bike: dict, today: datetime.dat
 
 LEAFLET = "https://unpkg.com/leaflet@1.9.4/dist/"
 #: overlay names, the same as in BRouter-Web's config.js (its #map= hash names layers by them)
-MAP_LAYERS = (("visited", "BikeLog Kacheln"), ("squadrats", "BikeLog Squadrats"),
-              ("zoom", "BikeLog Zoom-Kacheln"), ("heat", "BikeLog Heatmap"))
+#: [layer, name, query]; the squares still to complete exist per size above the max square
+MAP_LAYERS = ((("visited", "BikeLog Kacheln", ""), ("squadrats", "BikeLog Squadrats", ""),
+               ("zoom", "BikeLog Zoom-Kacheln", ""), ("heat", "BikeLog Heatmap", ""))
+              + tuple((layer, f"{name} +{plus}", f"plus={plus}")
+                      for layer, name in (("square", "BikeLog Quadrat"), ("squadrat-square", "BikeLog Squadrat-Quadrat"))
+                      for plus in range(1, explorer.SQUARE_AHEAD + 1)))
+#: the layer of a grid (summary key) in the control: name before " +plus"
+NEXT_LAYER_NAMES = {"explorer": "BikeLog Quadrat", "squadrats": "BikeLog Squadrat-Quadrat"}
 
 MAP_SCRIPT = """
 (()=>{const el=document.getElementById('map');const cfg=JSON.parse(el.dataset.cfg);
@@ -1556,8 +1563,8 @@ const period=window.BikeLogPeriod;
 // wide: up by the zoom buttons, in sight without scrolling; narrow: out of the layer list's way
 if(period)period.attach(L,map,{always:true,position:innerWidth<700?'bottomleft':'topleft',change:()=>{figures();upd()},recolour:()=>{legend();upd()}});
 const over={};const keep=JSON.parse(localStorage.getItem('bikelog.map.layers')||'["BikeLog Kacheln","BikeLog Heatmap"]');
-for(const [id,name] of cfg.layers){over[name]=L.tileLayer('/api/v1/map/tiles/'+id+'/{z}/{x}/{y}.png?r='+cfg.revision,
- {maxZoom:20,zIndex:id=='heat'?3:id=='visited'?1:2});if(keep.includes(name))over[name].addTo(map)}
+for(const [id,name,extra] of cfg.layers){over[name]=L.tileLayer('/api/v1/map/tiles/'+id+'/{z}/{x}/{y}.png?r='+cfg.revision+(extra?'&'+extra:''),
+ {maxZoom:20,zIndex:id.endsWith('square')?4:id=='heat'?3:id=='visited'?1:2});if(keep.includes(name))over[name].addTo(map)}
 L.control.layers({'OpenStreetMap':osm,'OpenTopoMap':topo},over,{collapsed:false}).addTo(map);
 L.control.scale({imperial:false}).addTo(map);
 const save=()=>localStorage.setItem('bikelog.map.layers',JSON.stringify(Object.keys(over).filter(n=>map.hasLayer(over[n]))));
@@ -1568,9 +1575,18 @@ else if(v)map.setView(v.c,v.z);else if(cfg.bounds)map.fitBounds([[cfg.bounds[0],
 else map.setView([50.99,9.86],6);
 document.querySelectorAll('[data-fly]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();
  const b=JSON.parse(a.dataset.fly);if(b)map.fitBounds([[b[0],b[1]],[b[2],b[3]]])}));
+// the figures box is rewritten for a period: its links to the next squares are handled from here
+document.getElementById('figures').addEventListener('click',e=>{const a=e.target.closest('a[data-next]');if(!a)return;
+ e.preventDefault();const layer=over[cfg.next[a.dataset.next]+' +'+a.dataset.plus],b=JSON.parse(a.dataset.nextfly);
+ if(layer)layer.addTo(map);if(b)map.fitBounds([[b[0],b[1]],[b[2],b[3]]])});
 function legend(){const c=period?period.colour():'cluster';
  document.querySelectorAll('[data-legend]').forEach(e=>{e.hidden=e.dataset.legend!==c})}
 legend();
+// the same markup as webui._next_squares()
+function nextSquares(k,list){if(!list.length)return '<span class="mut">–</span>';
+ return list.map(n=>'<div><a href="#" data-next="'+k+'" data-plus="'+n.plus+'" data-nextfly="'
+  +JSON.stringify(n.bounds).replace(/"/g,'&quot;')+'">'+n.size+'×'+n.size+': <b>'+n.missing+'</b> '
+  +(n.missing==1?'fehlt':'fehlen')+'</a></div>').join('')}
 let asked=0;
 async function figures(){const n=++asked,q=period?period.query():'',box=document.getElementById('figures');
  const note=document.getElementById('period-note');box.style.opacity=.5;
@@ -1584,7 +1600,8 @@ async function figures(){const n=++asked,q=period?period.query():'',box=document
   for(const [k,st] of [['explorer',e],['squadrats',s]]){
    set(k+'_square',st.max_square);set(k+'_unit',st.max_square?'×'+st.max_square:'');
    const a=box.querySelector('[data-square="'+k+'"]'),b=st.max_square_bounds;
-   a.hidden=!b;a.dataset.fly=JSON.stringify(b||null)}
+   a.hidden=!b;a.dataset.fly=JSON.stringify(b||null);
+   box.querySelector('[data-nextbox="'+k+'"]').innerHTML=nextSquares(k,st.next_squares)}
   note.textContent=q?' Die Zahlen oben gelten für den gewählten Zeitraum.'
    +(j.undated?' '+j.undated+' Tracks ohne Zeit fehlen darin.':''):'';
   box.style.opacity=''}
@@ -1600,6 +1617,18 @@ function upd(){const c=map.getCenter(),z=map.getZoom();
 map.on('moveend overlayadd overlayremove',upd);upd();
 })();
 """
+
+
+def _next_squares(key: str, stats: dict) -> str:
+    """The sizes above the max square, each with the tiles it is still missing and a link that
+    shows the square (the /map script rewrites this box the same way)."""
+    rows = []
+    for n in stats.get("next_squares", []):
+        word = "fehlt" if n["missing"] == 1 else "fehlen"
+        rows.append(f'<div><a href="#" data-next="{key}" data-plus="{n["plus"]}" '
+                    f'data-nextfly="{escape(json.dumps(n["bounds"]))}">'
+                    f'{n["size"]}×{n["size"]}: <b>{n["missing"]}</b> {word}</a></div>')
+    return "".join(rows) or '<span class="mut">–</span>'
 
 
 def _map_tiles(summary: dict) -> str:
@@ -1621,15 +1650,23 @@ def _map_tiles(summary: dict) -> str:
     def thousands(n: int) -> str:
         return f"{n:,}".replace(",", ".")
 
+    def next_tile(what: str, key: str, stats: dict) -> str:
+        return ('<div class="tile"><div class="l">Nächste Quadrate</div>'
+                f'<div class="s" data-nextbox="{key}" style="font-size:.9rem;line-height:1.7;white-space:nowrap">'
+                f'{_next_squares(key, stats)}</div>'
+                f'<div class="s">{what}, günstigstes Quadrat je Größe; Klick zeigt es</div></div>')
+
     sources = " · ".join(f'{v["tracks"]} {SOURCE_NAMES[k]}'
                          for k, v in summary["sources"].items() if v["tracks"]) or "–"
     return ('<div class="tiles" id="figures">'
             + tile("Kacheln", fig("tiles", thousands(e["tiles"])), sub="Zoom 14, je ≈ 1,6 km")
             + tile("Max Square", square("explorer", e), sub="größtes Quadrat" + fly("explorer", e))
+            + next_tile("Kacheln, Zoom 14", "explorer", e)
             + tile("Max Cluster", fig("max_cluster", thousands(e["max_cluster"])),
                    sub=fig("cluster", f'{e["cluster"]} Cluster-Kacheln'))
             + tile("Squadrats", fig("squadrats", thousands(q["tiles"])), sub="Zoom 17, je ≈ 200 m")
             + tile("Squadrat-Quadrat", square("squadrats", q), sub="größtes Quadrat" + fly("squadrats", q))
+            + next_tile("Squadrats, Zoom 17", "squadrats", q)
             + tile("Tracks", fig("tracks", summary["tracks"]), sub=fig("sources", sources))
             + "</div>")
 
@@ -1689,7 +1726,7 @@ def map_page(summary: dict, tracks: list, dups: dict, planner_url: str | None = 
              message: str | None = None) -> str:
     import json as _json
     cfg = {"revision": summary["revision"], "layers": MAP_LAYERS, "bounds": summary["bounds"],
-           "planner": planner_url, "sources": list(SOURCE_NAMES.items())}
+           "planner": planner_url, "sources": list(SOURCE_NAMES.items()), "next": NEXT_LAYER_NAMES}
     running = summary["komoot"].get("running")
     head = (f'<link rel="stylesheet" href="{LEAFLET}leaflet.css">'
             + ('<meta http-equiv="refresh" content="5">' if running else ""))
@@ -1709,7 +1746,11 @@ def map_page(summary: dict, tracks: list, dups: dict, planner_url: str | None = 
                                              ("Max Cluster", colours["cluster"][2][1]),
                                              ("Max Square", colours["cluster"][3][2]))) +
               '<span><i style="background:linear-gradient(90deg,rgb(0,200,235),rgb(0,105,200),rgb(20,45,160))">'
-              '</i>Heatmap: 1 → 20+ Fahrten</span></div>')
+              '</i>Heatmap: 1 → 20+ Fahrten</span>'
+              + "".join(f'<span><i style="background:{colour}"></i>Quadrat +{plus}: Rahmen und fehlende Kacheln</span>'
+                        for plus, colour in enumerate(("rgb(230,90,0)", "rgb(180,0,90)", "rgb(0,100,110)"), 1)
+                        if plus <= explorer.SQUARE_AHEAD)
+              + '</div>')
     rows = _map_track_rows(tracks, dups)
     body = f"""<h1>Karte</h1>
 <p class="mut">Wo du schon warst: besuchte Kacheln (Zoom 14 wie VeloViewer/StatsHunters, Squadrats auf Zoom 17,

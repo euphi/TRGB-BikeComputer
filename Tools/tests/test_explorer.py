@@ -55,6 +55,70 @@ def test_cluster_and_max_square():
     assert s < n and w < e
 
 
+def _brute_window(tiles, size):
+    """(visited, x, y) of the best window by trying every one, first in row order."""
+    best = None
+    xs = [t[0] for t in tiles]
+    ys = [t[1] for t in tiles]
+    for y in range(min(ys) - size, max(ys) + 1):
+        for x in range(min(xs) - size, max(xs) + 1):
+            n = sum((tx, ty) in tiles for tx in range(x, x + size) for ty in range(y, y + size))
+            cand = (n, -y, -x)
+            if best is None or cand > best:
+                best = cand
+    return best[0], -best[2], -best[1]
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_best_window_is_what_trying_every_window_finds(seed):
+    import random
+    rnd = random.Random(seed)
+    # a few dense patches (some with holes) and scattered tiles, negative-free coordinates
+    tiles = set()
+    for _ in range(rnd.randint(1, 4)):
+        cx, cy, r = rnd.randint(0, 30), rnd.randint(0, 30), rnd.randint(2, 9)
+        tiles |= {(x, y) for x in range(cx, cx + r) for y in range(cy, cy + r) if rnd.random() < 0.85}
+    tiles |= {(rnd.randint(0, 40), rnd.randint(0, 40)) for _ in range(rnd.randint(0, 30))}
+    for size in (1, 2, 5, 8, 11):
+        assert ex.best_window(tiles, size) == _brute_window(tiles, size), (seed, size)
+
+
+def test_best_window_without_tiles_or_size():
+    assert ex.best_window(set(), 5) is None
+    assert ex.best_window({(1, 1)}, 0) is None
+
+
+def test_next_squares_say_what_is_missing():
+    block = {(x, y) for x in range(10, 15) for y in range(20, 25)}        # 5x5, full
+    tiles = block | {(x, 25) for x in range(10, 14)}                      # a row of 4 below it: 29 tiles
+    stats = ex.tile_stats(tiles, 14)
+    w = stats.next_square(1)                                              # 6x6: 36 - 29 = 7 missing
+    assert (w.size, len(w.missing)) == (6, 7)
+    assert all(w.x <= x < w.x + 6 and w.y <= y < w.y + 6 and (x, y) not in tiles for x, y in w.missing)
+    info = stats.as_dict()["next_squares"]
+    assert [(n["plus"], n["size"], n["missing"]) for n in info] == [(1, 6, 7), (2, 7, 20), (3, 8, 35)]
+    south, west, north, east = info[0]["bounds"]
+    assert south < north and west < east
+    # nothing visited: no next squares, no crash
+    assert ex.tile_stats(set(), 14).as_dict()["next_squares"] == []
+
+
+def test_square_tile_draws_missing_tiles_and_the_frame():
+    tiles = {(x, y) for x in range(8000, 8005) for y in range(5000, 5005)} - {(8002, 5002)}
+    stats = ex.tile_stats(tiles, 14)
+    assert stats.square[2] == 2
+    w = stats.next_square(1)                  # a 3x3 around the hole: one missing, the first in row order
+    assert (w.x, w.y, w.size, w.missing) == (8000, 5000, 3, ((8002, 5002),))
+    # map zoom 11: a tile is 32 px, so the window starts exactly on the corner of map tile (1000, 625)
+    px = _png_pixels(ex.square_tile(stats, w, 11, 1000, 625))
+    assert px[0] == 2                         # frame
+    assert px[70 * 256 + 70] == 1             # the missing tile (64..96 px), clear of the frame's 4 px
+    assert px[16 * 256 + 16] == 0             # a tile already visited: nothing drawn
+    # far from the window, and without one: nothing
+    assert ex.square_tile(stats, w, 14, 0, 0) is None
+    assert ex.square_tile(stats, None, 14, 0, 0) is None
+
+
 def test_visited_tile_draws_the_tile_and_the_square():
     stats = ex.tile_stats({(8000, 5000)}, 14)
     png = ex.visited_tile(stats, 14, 8000, 5000)

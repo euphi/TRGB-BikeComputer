@@ -174,6 +174,47 @@ def test_map_page(client):
     assert "Komoot ist nicht eingerichtet" in page
 
 
+def test_next_squares_in_summary_and_page(client):
+    client.put(f"{API}/import/gpx", content=timed_gpx())
+    _sync(client)
+    j = client.get(f"{API}/map").json()
+    for key in ("explorer", "squadrats"):
+        nxt = j[key]["next_squares"]
+        assert [n["plus"] for n in nxt] == [1, 2, 3]
+        assert [n["size"] for n in nxt] == [j[key]["max_square"] + p for p in (1, 2, 3)]
+        assert all(n["missing"] >= 1 and n["bounds"][0] < n["bounds"][2] for n in nxt)
+        assert nxt[0]["missing"] <= nxt[1]["missing"] <= nxt[2]["missing"]
+    page = client.get("/map").text
+    assert page.count("Nächste Quadrate") == 2
+    assert 'data-next="explorer" data-plus="1"' in page and 'data-next="squadrats" data-plus="3"' in page
+    assert "BikeLog Quadrat +1" in page and "BikeLog Squadrat-Quadrat +3" in page
+
+
+def test_square_layer_tiles(client):
+    client.put(f"{API}/import/gpx", content=timed_gpx())
+    _sync(client)
+    j = client.get(f"{API}/map").json()
+    south, west, north, east = j["squadrats"]["next_squares"][0]["bounds"]
+    x, y = explorer.mercator((south + north) / 2, (west + east) / 2)
+    z = 15
+    tx, ty = int(x * 2 ** z), int(y * 2 ** z)
+    seen = {}
+    for plus in (1, 2, 3):
+        r = client.get(f"{API}/map/tiles/squadrat-square/{z}/{tx}/{ty}.png", params={"plus": plus})
+        assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+        assert r.content != explorer.EMPTY_PNG, plus
+        seen[plus] = r.content
+        assert client.get(f"{API}/map/tiles/squadrat-square/{z}/{tx}/{ty}.png", params={"plus": plus},
+                          headers={"If-None-Match": r.headers["etag"]}).status_code == 304
+    assert len(set(seen.values())) == 3                      # each size is its own square (and colour)
+    # the colouring does not change them, the explorer grid is its own layer, far away is empty
+    assert client.get(f"{API}/map/tiles/squadrat-square/{z}/{tx}/{ty}.png",
+                      params={"colour": "distance"}).content == seen[1]
+    assert client.get(f"{API}/map/tiles/square/12/0/0.png").content == explorer.EMPTY_PNG
+    assert client.get(f"{API}/map/tiles/squadrat-square/9/0/0.png").content == explorer.EMPTY_PNG   # below min zoom
+    assert client.get(f"{API}/map/tiles/square/12/0/0.png", params={"plus": 9}).status_code == 422
+
+
 def test_route_page_counts_new_tiles(client):
     client.put(f"{API}/import/gpx", content=timed_gpx())
     _sync(client)

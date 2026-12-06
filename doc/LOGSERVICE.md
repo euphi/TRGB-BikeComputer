@@ -444,6 +444,16 @@ OpenStreetMap, the same ones as overlays in BRouter-Web:
   zoomed out the layer covers much of the screen.
 - **Heatmap**: all rides summed up, in cyan like the camper's heatmap. It counts rides per pixel,
   not points; the more often a way was ridden, the stronger.
+- **Next squares**: the page's "Nächste Quadrate" boxes (tiles at zoom 14, squadrats at zoom 17)
+  say how many tiles are still missing for the sizes above the max square, e.g. with a 9×9 "10×10: 1
+  missing, 11×11: 2 missing, 12×12: 2 missing". That is the best square of each size anywhere on
+  the map (the one needing the fewest new tiles, of equals the first in row order), not the one
+  around the current max square: `explorer.best_window()` bounds the search by blocks of 4×4
+  tiles, so zoom 17 with 35 000 tiles takes a fraction of a second. A click on a row switches the layer
+  on and flies there. The layers **Quadrat +1/+2/+3** (zoom 14) and **Squadrat-Quadrat +1/+2/+3**
+  (zoom 17) draw the square that many sizes above the max square: a frame (orange +1, magenta +2,
+  teal +3) with the missing tiles filled and framed. They follow the max square (+1 is always one above)
+  and the period, take no tile colour and show from map zoom 5 (squadrats 10).
 
 **Tile colour:** the same box switches the three tile layers between **Cluster** (as above: says
 nothing about how often or how far) and **Kilometer**: the distance ridden inside the tile, in six
@@ -507,6 +517,10 @@ BR.conf.overlays = {
     'BikeLog Squadrats': bikelogTiles + 'squadrats/{z}/{x}/{y}.png',
     'BikeLog Zoom-Kacheln': bikelogTiles + 'zoom/{z}/{x}/{y}.png',
     'BikeLog Heatmap': bikelogTiles + 'heat/{z}/{x}/{y}.png',
+    // the next larger squares: the same with squadrat-square/ and names "BikeLog Squadrat-Quadrat +N"
+    'BikeLog Quadrat +1': bikelogTiles + 'square/{z}/{x}/{y}.png?plus=1',
+    'BikeLog Quadrat +2': bikelogTiles + 'square/{z}/{x}/{y}.png?plus=2',
+    'BikeLog Quadrat +3': bikelogTiles + 'square/{z}/{x}/{y}.png?plus=3',
 };
 // the period control (optional)
 var bikelogPeriod = document.createElement('script');
@@ -854,8 +868,8 @@ name of an existing target, the stored sessions are filed under it.
 | `GET` | `/api/v1/trailbridge/route` | the route marked for TrailBridge, see [above](#routes-for-trailbridge) |
 | `GET` | `/api/v1/trailbridge/routes/{id}.gpx` | its file, for the app |
 | `GET` | `/map` | map with visited tiles and heatmap (HTML) |
-| `GET` | `/api/v1/map` | figures (tiles, cluster, max square, squadrats), tracks per source, the Komoot import's progress; `from`/`to` (`YYYY-MM-DD`, both included, each optional): of that period |
-| `GET` | `/api/v1/map/tiles/{visited\|squadrats\|zoom\|heat}/{z}/{x}/{y}.png` | overlay tile (XYZ like OSM); `from`/`to` as above; `colour=cluster\|distance\|distance-dark`: colouring of the tile layers |
+| `GET` | `/api/v1/map` | figures (tiles, cluster, max square, `next_squares`: size, missing tiles and bounds of the best square per size above it, squadrats), tracks per source, the Komoot import's progress; `from`/`to` (`YYYY-MM-DD`, both included, each optional): of that period |
+| `GET` | `/api/v1/map/tiles/{visited\|squadrats\|zoom\|heat\|square\|squadrat-square}/{z}/{x}/{y}.png` | overlay tile (XYZ like OSM); `from`/`to` as above; `colour=cluster\|distance\|distance-dark`: colouring of the tile layers; `plus=1..3`: the square layers' size above the max square |
 | `GET` | `/api/v1/map/timefilter.js` | the period and colour control as a script, for `/map` and BRouter-Web |
 | `GET`/`PUT` | `/api/v1/map/tracks` | the map's tracks (with `duplicate_of`) / upload GPX, `.gpx.gz` or ZIP (`filename`; `mixed=true` with `track`, `name`: mixed recording, cycling only) |
 | `DELETE` | `/api/v1/map/tracks/{id}` | delete an uploaded or imported track (BikeLog rides: 409) |

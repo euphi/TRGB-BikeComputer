@@ -460,6 +460,17 @@ Ebenen über OpenStreetMap, dieselben als Overlay in BRouter-Web:
   anderen Ebenen, herausgezoomt deckt die Ebene viel vom Bildschirm ab.
 - **Heatmap**: alle Fahrten aufsummiert, in Cyan wie die Heatmap des Campers. Gezählt werden
   Fahrten pro Pixel, nicht Punkte; je öfter ein Weg gefahren wurde, desto kräftiger.
+- **Nächste Quadrate**: Die Felder „Nächste Quadrate“ der Seite (Kacheln auf Zoom 14, Squadrats auf
+  Zoom 17) sagen, wie viele Kacheln für die Größen über dem Max Square noch fehlen, z. B. bei 9×9
+  „10×10: 1 fehlt, 11×11: 2 fehlen, 12×12: 2 fehlen“. Gemeint ist das beste Quadrat jeder Größe
+  irgendwo auf der Karte (das mit den wenigsten neuen Kacheln, bei Gleichstand das erste in
+  Zeilenfolge), nicht das um das jetzige Max Square: `explorer.best_window()` grenzt die Suche
+  über Blöcke von 4×4 Kacheln ein, Zoom 17 mit 35 000 Kacheln braucht einen Bruchteil einer Sekunde.
+  Ein Klick auf eine Zeile schaltet die Ebene ein und fliegt hin. Die Ebenen **Quadrat +1/+2/+3**
+  (Zoom 14) und **Squadrat-Quadrat +1/+2/+3** (Zoom 17) zeichnen das Quadrat, das so viele Größen
+  über dem Max Square liegt: ein Rahmen (orange +1, magenta +2, türkis +3), die fehlenden Kacheln
+  gefüllt und umrandet. Sie folgen dem Max Square (+1 ist immer eins darüber) und dem Zeitraum,
+  haben keine Kachelfarbe und erscheinen ab Kartenzoom 5 (Squadrats 10).
 
 **Kachelfarbe:** Dasselbe Feld schaltet die drei Kachel-Ebenen zwischen **Cluster** (wie oben: sagt
 nichts darüber, wie oft oder wie weit) und **Kilometer** um: die in der Kachel gefahrene Strecke, in
@@ -881,8 +892,8 @@ eines bestehenden Ziels beibehalten, die gespeicherten Sitzungen liegen darunter
 | `GET` | `/api/v1/trailbridge/route` | die für TrailBridge markierte Strecke, siehe [oben](#strecken-fur-trailbridge) |
 | `GET` | `/api/v1/trailbridge/routes/{id}.gpx` | ihre Datei, für die App |
 | `GET` | `/map` | Karte mit besuchten Kacheln und Heatmap (HTML) |
-| `GET` | `/api/v1/map` | Kennzahlen (Kacheln, Cluster, Max Square, Squadrats), Tracks je Quelle, Stand des Komoot-Imports; `from`/`to` (`JJJJ-MM-TT`, beide eingeschlossen, jedes optional): aus diesem Zeitraum |
-| `GET` | `/api/v1/map/tiles/{visited\|squadrats\|zoom\|heat}/{z}/{x}/{y}.png` | Overlay-Kachel (XYZ wie OSM); `from`/`to` wie oben; `colour=cluster\|distance\|distance-dark`: Färbung der Kachel-Ebenen |
+| `GET` | `/api/v1/map` | Kennzahlen (Kacheln, Cluster, Max Square, `next_squares`: Größe, fehlende Kacheln und Grenzen des besten Quadrats je Größe darüber, Squadrats), Tracks je Quelle, Stand des Komoot-Imports; `from`/`to` (`JJJJ-MM-TT`, beide eingeschlossen, jedes optional): aus diesem Zeitraum |
+| `GET` | `/api/v1/map/tiles/{visited\|squadrats\|zoom\|heat\|square\|squadrat-square}/{z}/{x}/{y}.png` | Overlay-Kachel (XYZ wie OSM); `from`/`to` wie oben; `colour=cluster\|distance\|distance-dark`: Färbung der Kachel-Ebenen; `plus=1..3`: Größe der Quadrat-Ebenen über dem Max Square |
 | `GET` | `/api/v1/map/timefilter.js` | der Regler für Zeitraum und Farbe als Skript, für `/map` und BRouter-Web |
 | `GET`/`PUT` | `/api/v1/map/tracks` | Tracks der Karte (mit `duplicate_of`) / GPX, `.gpx.gz` oder ZIP hochladen (`filename`; `mixed=true` mit `track`, `name`: gemischte Aufzeichnung, nur Radfahrten) |
 | `DELETE` | `/api/v1/map/tracks/{id}` | hochgeladenen oder importierten Track löschen (BikeLog-Fahrten: 409) |

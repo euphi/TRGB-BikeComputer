@@ -91,7 +91,10 @@ function query() {
   return parts.join('&');
 }
 function ours(layer) { return typeof layer._url === 'string' && layer._url.indexOf(TILES) >= 0; }
-function coloured(layer) { return ours(layer) && layer._url.indexOf(TILES + 'heat/') < 0; }
+function plain(layer) {                // the layers that take neither colouring nor legend scale
+  return ['heat/', 'square/', 'squadrat-square/'].some(function (id) { return layer._url.indexOf(TILES + id) >= 0; });
+}
+function coloured(layer) { return ours(layer) && !plain(layer); }
 function tileQuery(layer) {
   var parts = query() ? [query()] : [];
   if (colour === 'distance' && coloured(layer)) parts.push('colour=' + (dark ? 'distance-dark' : 'distance'));

@@ -33,6 +33,11 @@ kept on a small core at a low clock (measured: a view 5 s instead of under 1 s).
 The tile layers have two colourings (tile(colour=), COLOURS): cluster and max square, or the
 distance ridden in each tile (MapState.metres_at(): recordings of one ride count once).
 
+The square layers ("square" on the tiles of zoom 14, "squadrat-square" on zoom 17, tile(plus=))
+show where the next larger squares would be completed with the fewest new tiles: plus = 1 is the
+square one size above the max square, plus = 2 two sizes above (explorer.best_window()). They
+are drawn from the period's own tiles like the others and have no colouring of their own.
+
 A period (tile(first=, last=), days in local time, both included) is a selection of the rides:
 MapState.period(). A ride belongs to the day it began with all its recordings, a track without a
 time only to the whole. A selection draws from the whole's index and takes the stored heat tiles
@@ -77,9 +82,12 @@ MAP_VERSION = 1
 SOURCES = {"ride": "BikeLog", "upload": "Hochgeladen", "komoot": "Komoot"}
 PRIORITY = {"ride": 0, "upload": 1, "komoot": 2}
 #: layer -> the zoom of the tiles it counts; "zoom": follows the map, see ZOOM_TILES_FINER
-LAYERS = {"visited": explorer.EXPLORER_ZOOM, "squadrats": explorer.SQUADRAT_ZOOM, "zoom": None, "heat": None}
+LAYERS = {"visited": explorer.EXPLORER_ZOOM, "squadrats": explorer.SQUADRAT_ZOOM, "zoom": None, "heat": None,
+          "square": explorer.EXPLORER_ZOOM, "squadrat-square": explorer.SQUADRAT_ZOOM}
 #: below this zoom the squadrats layer stays empty (a 200 m tile would be under 2 px)
-MIN_ZOOM = {"visited": 5, "squadrats": 10, "zoom": 3, "heat": 3}
+MIN_ZOOM = {"visited": 5, "squadrats": 10, "zoom": 3, "heat": 3, "square": 5, "squadrat-square": 10}
+#: the layers that show the squares still to complete (and take plus=1..explorer.SQUARE_AHEAD)
+SQUARE_LAYERS = ("square", "squadrat-square")
 MAX_ZOOM = 20
 #: the "zoom" layer's grid is this many zooms finer than the map: 2 = a quarter of a map
 #: tile's side (64 px), a 16th of its area
@@ -727,8 +735,10 @@ class MapStore:
             return self._state
 
     def tile(self, layer: str, z: int, x: int, y: int, first: datetime.date | None = None,
-             last: datetime.date | None = None, colour: str = "cluster") -> tuple[bytes, str]:
-        """(PNG, revision) of one overlay tile; a transparent tile where there is nothing."""
+             last: datetime.date | None = None, colour: str = "cluster",
+             plus: int = 1) -> tuple[bytes, str]:
+        """(PNG, revision) of one overlay tile; a transparent tile where there is nothing.
+        plus: the square layers' size above the max square (1..explorer.SQUARE_AHEAD)."""
         self._asked = time.monotonic()
         state = self.state(first, last)
         n = 2 ** z
@@ -736,15 +746,25 @@ class MapStore:
             return explorer.EMPTY_PNG, state.revision
         if layer == "heat":
             return self._heat(state, z, x, y), state.revision
-        key = (layer, z, x, y, state.revision, colour)
+        if layer in SQUARE_LAYERS:                  # no colouring of their own: one tile per plus
+            colour = "cluster"
+            plus = min(max(plus, 1), explorer.SQUARE_AHEAD)
+        else:
+            plus = 1
+        key = (layer, z, x, y, state.revision, colour, plus)
         png = self._cached(key)
         if png is None:
             png = self._drawing.submit(self._draw_visited, state, key).result()
         return png, state.revision
 
     def _draw_visited(self, state: MapState, key: tuple) -> bytes:
-        layer, z, x, y, _, colour = key
+        layer, z, x, y, _, colour, plus = key
         zoom = min(z + ZOOM_TILES_FINER, ZOOM_TILES_MAX) if layer == "zoom" else LAYERS[layer]
+        if layer in SQUARE_LAYERS:
+            stats = state.stats_at(zoom)
+            png = explorer.square_tile(stats, stats.next_square(plus), z, x, y, plus) or explorer.EMPTY_PNG
+            self._remember(key, png)
+            return png
         metres = state.metres_at(zoom) if colour != "cluster" else None
         png = explorer.visited_tile(state.stats_at(zoom), z, x, y, faint=layer == "zoom", metres=metres,
                                     dark=colour == "distance-dark") or explorer.EMPTY_PNG

@@ -1016,7 +1016,7 @@ def create_app(settings: Settings | None = None, puller: Puller | None = None) -
 
     # --- map: visited tiles, heatmap (maptracks.py) ---
 
-    TILE_RE = r"^(visited|squadrats|zoom|heat)$"
+    TILE_RE = r"^(visited|squadrats|zoom|heat|square|squadrat-square)$"
 
     FirstDay = Query(default=None, alias="from", description="only rides that began on this day or later")
     LastDay = Query(default=None, alias="to", description="only rides that began on this day or earlier")
@@ -1030,17 +1030,22 @@ def create_app(settings: Settings | None = None, puller: Puller | None = None) -
                  x: int = Path(ge=0), y: int = Path(ge=0), first: datetime.date | None = FirstDay,
                  last: datetime.date | None = LastDay,
                  colour: Literal[maptracks.COLOURS] = Query(default="cluster"),
+                 plus: int = Query(default=1, ge=1, le=explorer.SQUARE_AHEAD,
+                                   description="square layers: sizes above the max square"),
                  principal: Principal = AuthDep):
         """One 256 px overlay tile (XYZ, like OSM): visited = explorer tiles (zoom 14),
         squadrats = zoom 17 tiles, zoom = the tiles of zoom z + 2 (17 at most),
         heat = all tracks summed up; from/to: of the rides of that period; colour=distance:
-        the tile layers by the distance ridden in them (distance-dark: for a dark map). For BRouter-Web's BR.conf.overlays and the /map page."""
+        the tile layers by the distance ridden in them (distance-dark: for a dark map);
+        square / squadrat-square = the square plus sizes above the max square (of the explorer
+        tiles / squadrats) that is missing the fewest tiles: those tiles filled, a frame round it.
+        For BRouter-Web's BR.conf.overlays and the /map page."""
         headers = {"Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*"}
         _check_period(first, last)
         etag = f'"{map_store.state(first, last).revision}"'
         if request.headers.get("if-none-match") == etag:        # before drawing anything
             return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=dict(headers, ETag=etag))
-        png, revision = map_store.tile(layer, z, x, y, first, last, colour)
+        png, revision = map_store.tile(layer, z, x, y, first, last, colour, plus)
         headers["ETag"] = f'"{revision}"'
         return Response(content=png, media_type="image/png", headers=headers)
 
