@@ -250,7 +250,7 @@ def _trackpoint(parent: ET.Element, rec: Record, opts: GpxOptions,
     # TrackPointExtension v2, in schema order: atemp, wtemp, depth, hr, cad,
     # speed, course, bearing.
     values: list[tuple[str, str]] = []
-    if TEMPERATURE_RANGE[0] <= rec.temp <= TEMPERATURE_RANGE[1] and rec.temp != 0.0:
+    if TEMPERATURE_RANGE[0] <= rec.temp <= TEMPERATURE_RANGE[1]:     # NaN = no reading
         values.append(("atemp", f"{rec.temp:.1f}"))
     if ridestats.hr_valid(rec.hr):
         values.append(("hr", str(rec.hr)))

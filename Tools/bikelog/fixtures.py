@@ -149,7 +149,8 @@ def from_gpx(path) -> list[Record]:
     Fields the GPX does not carry are derived where that is honest
     (distance and speed from the geometry, gradient from elevation) and left
     at zero where it is not (heart rate and cadence without a
-    TrackPointExtension).
+    TrackPointExtension). A missing temperature is NaN, so a real 0 °C (Garmin
+    writes whole degrees) is not mistaken for "no reading".
     """
     tree = ET.parse(path)
     ns = {"gpx": GPX_NS}
@@ -189,7 +190,7 @@ def from_gpx(path) -> list[Record]:
         rec = Record(
             timestamp=timestamp,
             speed=speed_ms * 3.6,
-            temp=float(temp_text) if temp_text else 18.0,
+            temp=float(temp_text) if temp_text else math.nan,     # no atemp: unknown, not 0 °C
             gradient=max(-30.0, min(30.0, gradient)),
             height=ele,
             distance=distance,

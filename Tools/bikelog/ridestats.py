@@ -161,7 +161,7 @@ def compute(records: list[Record], road: list[RoadQualityRecord] | None = None,
         if cadence_valid(rec.cadence):
             cad_sum += rec.cadence
             cad_n += 1
-        if -50 <= rec.temp <= 80 and rec.temp != 0.0:
+        if -50 <= rec.temp <= 80:         # NaN = no reading (fails the range test); 0.0 is a real 0 °C
             st.min_temp = rec.temp if st.min_temp is None else min(st.min_temp, rec.temp)
             st.max_temp = rec.temp if st.max_temp is None else max(st.max_temp, rec.temp)
         grade = rec.gradient

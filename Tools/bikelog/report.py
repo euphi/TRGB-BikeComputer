@@ -967,7 +967,7 @@ def _health(records: list[Record], road: list[RoadQualityRecord], shocks: list[S
     if rq["clipped"]:
         find("info", "imu_clipped", "%d Intervalle mit übersteuertem Beschleunigungssensor" % rq["clipped"])
 
-    temps = [r.temp for r in records if r.temp != 0.0]
+    temps = [r.temp for r in records if math.isfinite(r.temp)]
     if temps and (min(temps) < -30 or max(temps) > 60):
         find("warn", "temp_implausible", "Temperatur außerhalb -30..60 °C (%d..%d) -- Sensor?"
              % (round(min(temps)), round(max(temps))))

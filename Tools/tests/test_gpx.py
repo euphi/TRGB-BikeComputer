@@ -331,3 +331,42 @@ def test_real_ride_is_not_marked():
     root, _ = _tree(fixtures.synthetic())
     assert not root.find("gpx:metadata/gpx:name", NS).text.startswith("[SIM]")
     assert not root.findall(".//bc:simulated", {"bc": gpx.BC_NS})
+
+
+def _track(atemps) -> str:
+    """A short ride north along a meridian, one point every 10 s, optional atemp each."""
+    points = []
+    for i, atemp in enumerate(atemps):
+        ext = ("" if atemp is None else
+               '<extensions><gpxtpx:TrackPointExtension><gpxtpx:atemp>%s</gpxtpx:atemp>'
+               '</gpxtpx:TrackPointExtension></extensions>' % atemp)
+        points.append('<trkpt lat="%.5f" lon="8.00000"><ele>300</ele>'
+                      '<time>2026-12-06T11:%02d:%02dZ</time>%s</trkpt>'
+                      % (47.0 + i * 0.0006, i * 10 // 60, i * 10 % 60, ext))
+    return ('<gpx xmlns="http://www.topografix.com/GPX/1/1" '
+            'xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v2" '
+            'version="1.1" creator="test"><trk><trkseg>%s</trkseg></trk></gpx>' % "".join(points))
+
+
+def test_gpx_without_temperature_has_none(tmp_path):
+    """OsmAnd writes no atemp: the import must not invent one (it used to say 18 °C)."""
+    from bikelog import ridestats
+    path = tmp_path / "osmand.gpx"
+    path.write_text(_track([None] * 12))
+    records = fixtures.from_gpx(path)
+    assert all(math.isnan(r.temp) for r in records)
+    stats = ridestats.compute(records)
+    assert stats.min_temp is None and stats.max_temp is None
+    # ... and the GPX written from it carries no atemp either
+    out = tmp_path / "out.gpx"
+    gpx.write(out, records)
+    assert "atemp" not in out.read_text()
+
+
+def test_gpx_temperature_of_zero_is_a_reading(tmp_path):
+    """Garmin writes whole degrees: 0 °C on a winter ride is a value, not a gap."""
+    from bikelog import ridestats
+    path = tmp_path / "garmin.gpx"
+    path.write_text(_track([0] * 6 + [-1] * 6))
+    stats = ridestats.compute(fixtures.from_gpx(path))
+    assert (stats.min_temp, stats.max_temp) == (-1.0, 0.0)
